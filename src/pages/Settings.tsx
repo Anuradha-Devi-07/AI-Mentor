@@ -2,16 +2,16 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Camera, Check, CircleAlert, CircleCheck, LoaderCircle, Monitor, Moon, Pencil, Sun, Trash2, type LucideIcon } from 'lucide-react'
+import { Camera, Check, CircleAlert, CircleCheck, LoaderCircle, Monitor, Moon, Sun, Trash2, type LucideIcon } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { Avatar } from '../components/Avatar'
 import { errorMessage } from '../components/ui'
 import { preparePhoto, removeAvatar, saveAvatar, useAvatar } from '../lib/avatar'
 import { BIO_MAX, ROLL_MAX, cleanPhone, getDetails, githubUrl, linkLabel, linkedinUrl, saveDetails, type PersonalDetails } from '../lib/personalDetails'
 import { useThemePreference, type ThemePreference } from '../lib/theme'
-import { ApiError, api, isDemoMode } from '../services/api'
+import { ApiError, isDemoMode } from '../services/api'
 import { auth } from '../services/auth'
-import type { StudentProfile, User } from '../types/models'
+import type { User } from '../types/models'
 import { PasswordField, PasswordStrength, newPassword } from './Auth'
 
 const THEMES: { value: ThemePreference; label: string; hint: string; icon: LucideIcon }[] = [
@@ -27,7 +27,7 @@ const passwordSchema = z.object({
 }).refine(d => d.password === d.confirm, { path: ['confirm'], message: "Passwords don't match." })
   .refine(d => d.password !== d.current, { path: ['password'], message: 'Choose a password different from your current one.' })
 
-export default function Settings({ profile, onProfileSaved }: { profile: StudentProfile | null; onProfileSaved: (profile: StudentProfile) => void }) {
+export default function Settings() {
   const { user } = useAuth()
   if (!user) return null
   return (
@@ -36,7 +36,7 @@ export default function Settings({ profile, onProfileSaved }: { profile: Student
       <PhotoCard userId={user.id} name={user.name} />
       <DetailsCard userId={user.id} />
       <AppearanceCard />
-      <AccountCard user={user} profile={profile} onProfileSaved={onProfileSaved} />
+      <AccountCard user={user} />
       {isDemoMode && <PasswordCard userId={user.id} />}
     </div>
   )
@@ -210,83 +210,16 @@ function DetailsCard({ userId }: { userId: string }) {
   )
 }
 
-const accountSchema = z.object({
-  name: z.string().trim().min(2, 'Please enter your name (at least 2 characters).').max(50, 'Please keep your name under 50 characters.'),
-  email: z.email('Enter a valid email address, like name@college.edu.'),
-  /** Only asked for, and only checked, when the email is being changed. */
-  current: z.string(),
-})
-const sameEmail = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
-
-/** Name and email, edited in place. The name is also kept in step with the student's profile. */
-function AccountCard({ user, profile, onProfileSaved }: { user: User; profile: StudentProfile | null; onProfileSaved: (profile: StudentProfile) => void }) {
-  const [editing, setEditing] = useState(false)
-  /** Set after a save; `newEmail` is filled when the sign-in email changed. */
-  const [done, setDone] = useState<{ newEmail?: string } | null>(null)
-  const { register, handleSubmit, watch, setError, reset, formState: { errors, isSubmitting } } = useForm<z.infer<typeof accountSchema>>({
-    resolver: zodResolver(accountSchema), mode: 'onSubmit', reValidateMode: 'onChange', defaultValues: { name: user.name, email: user.email, current: '' },
-  })
-  const emailChanged = isDemoMode && !sameEmail(watch('email'), user.email)
-  const open = () => { reset({ name: user.name, email: user.email, current: '' }); setDone(null); setEditing(true) }
-
-  const submit = handleSubmit(async values => {
-    const changingEmail = isDemoMode && !sameEmail(values.email, user.email)
-    if (changingEmail && !values.current) { setError('current', { message: 'Enter your current password to change your email.' }); return }
-    try {
-      const updated = await auth.updateAccount(user.id, { name: values.name, email: isDemoMode ? values.email : user.email, currentPassword: values.current })
-      // The profile carries the name too (plans and reports use it), so both change together.
-      if (profile && profile.name !== updated.name) {
-        const { id: _id, userId: _userId, assessment: _assessment, createdAt: _createdAt, updatedAt: _updatedAt, ...input } = profile
-        onProfileSaved(await api.saveProfile({ ...input, name: updated.name }))
-      }
-      setEditing(false)
-      setDone(changingEmail ? { newEmail: updated.email } : {})
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) setError('current', { message: 'That is not your current password.' })
-      else if (error instanceof ApiError && error.status === 409) setError('email', { message: 'Another account already uses this email.' })
-      else setError('root', { message: errorMessage(error) })
-    }
-  })
-
+/** The details the student signed up with. Shown only; they cannot be changed after sign-up. */
+function AccountCard({ user }: { user: User }) {
   return (
     <section className="settings-card" aria-labelledby="settings-account">
-      <div className="settings-card-head">
-        <div><h2 id="settings-account">Account</h2><p>{editing ? 'Change your details, then save.' : 'The details you signed up with.'}</p></div>
-        {!editing && <button type="button" className="button button-ghost button-small" onClick={open}><Pencil size={14} /> Edit</button>}
-      </div>
-      {editing ? (
-        <form className="details-form" onSubmit={submit} noValidate>
-          {errors.root && <p className="form-error wide" role="alert"><CircleAlert size={15} /> {errors.root.message}</p>}
-          <div className="settings-field">
-            <label htmlFor="account-name">Name</label>
-            <input id="account-name" type="text" autoComplete="name" autoFocus {...register('name')} aria-invalid={!!errors.name} aria-describedby={errors.name ? 'account-name-error' : undefined} />
-            {errors.name && <span className="field-error" id="account-name-error"><CircleAlert size={13} /> {errors.name.message}</span>}
-          </div>
-          <div className="settings-field">
-            <label htmlFor="account-email">Email</label>
-            <input id="account-email" type="email" inputMode="email" autoComplete="email" readOnly={!isDemoMode} {...register('email')} aria-invalid={!!errors.email} aria-describedby={errors.email ? 'account-email-error' : !isDemoMode ? 'account-email-note' : undefined} />
-            {errors.email && <span className="field-error" id="account-email-error"><CircleAlert size={13} /> {errors.email.message}</span>}
-            {!isDemoMode && <span className="photo-hint" id="account-email-note">Your email cannot be changed here.</span>}
-          </div>
-          {emailChanged && (
-            <div className="wide email-confirm">
-              <PasswordField label="Current password" error={errors.current?.message} input={register('current')} autoComplete="current-password" />
-              <p className="photo-hint">Needed to change your email. You will sign in with the new email from now on.</p>
-            </div>
-          )}
-          <div className="settings-form-foot wide">
-            <button className="button button-primary button-small" type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? <><LoaderCircle size={15} className="spin" /> Saving…</> : 'Save changes'}</button>
-            <button className="button button-ghost button-small" type="button" onClick={() => setEditing(false)} disabled={isSubmitting}>Cancel</button>
-          </div>
-        </form>
-      ) : <>
-        <dl className="settings-facts">
-          <div><dt>Name</dt><dd>{user.name}</dd></div>
-          <div><dt>Email</dt><dd>{user.email}</dd></div>
-          <div><dt>Member since</dt><dd>{new Date(user.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</dd></div>
-        </dl>
-        {done && <p className="settings-message" role="status"><CircleCheck size={15} /> <span>Account updated.{done.newEmail && <> Use <strong>{done.newEmail}</strong> to sign in next time.</>}</span></p>}
-      </>}
+      <div className="settings-card-head"><div><h2 id="settings-account">Account</h2><p>The details you signed up with.</p></div></div>
+      <dl className="settings-facts">
+        <div><dt>Name</dt><dd>{user.name}</dd></div>
+        <div><dt>Email</dt><dd>{user.email}</dd></div>
+        <div><dt>Member since</dt><dd>{new Date(user.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</dd></div>
+      </dl>
     </section>
   )
 }

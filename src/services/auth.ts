@@ -78,28 +78,14 @@ export const auth = {
     save(ACCOUNTS_KEY, accounts.map(a => a.id === account.id ? { ...a, salt, passwordHash } : a))
   },
 
-  /**
-   * Changes the signed-in account's name (and, in demo mode, its email).
-   * A new email needs the current password, so nobody else at the device can take the account over.
-   * With a backend the name is kept in the profile, so only this device's session is updated here.
-   */
-  async updateAccount(userId: string, changes: { name: string; email?: string; currentPassword?: string }): Promise<User> {
+  /** Keeps the signed-in account's name in step with the profile (the email never changes after sign-up). */
+  async updateAccount(userId: string, changes: { name: string }): Promise<User> {
     const session = getSession()
     if (!session || session.user.id !== userId) throw new ApiError('Please sign in again.', 401)
     const name = changes.name.trim()
-    const email = isDemoMode && changes.email ? normaliseEmail(changes.email) : session.user.email
-    if (isDemoMode) {
-      const accounts = readAccounts()
-      const account = accounts.find(a => a.id === userId)
-      if (!account) throw new ApiError('Please sign in again.', 401)
-      if (email !== account.email) {
-        if (!changes.currentPassword || account.passwordHash !== await hashPassword(changes.currentPassword, account.salt)) throw new ApiError('That is not your current password.', 401)
-        if (accounts.some(a => a.id !== userId && a.email === email)) throw new ApiError('Another account already uses this email.', 409)
-      }
-      save(ACCOUNTS_KEY, accounts.map(a => a.id === userId ? { ...a, name, email } : a))
-    }
-    const user = { ...session.user, name, email }
-    if (name !== session.user.name || email !== session.user.email) setSession({ ...session, user })
+    if (isDemoMode) save(ACCOUNTS_KEY, readAccounts().map(a => a.id === userId ? { ...a, name } : a))
+    const user = { ...session.user, name }
+    if (name !== session.user.name) setSession({ ...session, user })
     return user
   },
 

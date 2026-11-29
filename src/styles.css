@@ -2542,10 +2542,6 @@ html { scroll-padding-top: 72px; }
 .profile-about a:hover { text-decoration: underline; }
 @media (max-width: 620px) { .details-form { grid-template-columns: 1fr; } }
 
-/* Settings: password check shown when the email is being changed */
-.email-confirm { max-width: 420px; }
-.email-confirm .auth-field { margin-bottom: 6px; }
-.email-confirm .photo-hint { margin: 0; }
 .settings-message strong { font-weight: 600; overflow-wrap: anywhere; }
 .settings-message { align-items: flex-start; }
 .settings-message svg { margin-top: 3px; }
