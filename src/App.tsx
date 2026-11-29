@@ -107,7 +107,7 @@ function App() {
               <Route path="/projects" element={<RequireAuth><Projects /></RequireAuth>} />
               <Route path="/mentor" element={<RequireAuth><Mentor /></RequireAuth>} />
               <Route path="/documentation" element={<RequireAuth><Documentation /></RequireAuth>} />
-              <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
+              <Route path="/settings" element={<RequireAuth><Settings profile={profile} onProfileSaved={setProfile} /></RequireAuth>} />
               <Route path="/projects/:projectId" element={<RequireAuth><ProjectRun /></RequireAuth>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

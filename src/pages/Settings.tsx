@@ -2,16 +2,16 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Camera, Check, CircleAlert, CircleCheck, LoaderCircle, Monitor, Moon, Sun, Trash2, type LucideIcon } from 'lucide-react'
+import { Camera, Check, CircleAlert, CircleCheck, LoaderCircle, Monitor, Moon, Pencil, Sun, Trash2, type LucideIcon } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { Avatar } from '../components/Avatar'
 import { errorMessage } from '../components/ui'
 import { preparePhoto, removeAvatar, saveAvatar, useAvatar } from '../lib/avatar'
 import { BIO_MAX, ROLL_MAX, cleanPhone, getDetails, githubUrl, linkLabel, linkedinUrl, saveDetails, type PersonalDetails } from '../lib/personalDetails'
 import { useThemePreference, type ThemePreference } from '../lib/theme'
-import { ApiError, isDemoMode } from '../services/api'
+import { ApiError, api, isDemoMode } from '../services/api'
 import { auth } from '../services/auth'
-import type { User } from '../types/models'
+import type { StudentProfile, User } from '../types/models'
 import { PasswordField, PasswordStrength, newPassword } from './Auth'
 
 const THEMES: { value: ThemePreference; label: string; hint: string; icon: LucideIcon }[] = [
@@ -27,7 +27,7 @@ const passwordSchema = z.object({
 }).refine(d => d.password === d.confirm, { path: ['confirm'], message: "Passwords don't match." })
   .refine(d => d.password !== d.current, { path: ['password'], message: 'Choose a password different from your current one.' })
 
-export default function Settings() {
+export default function Settings({ profile, onProfileSaved }: { profile: StudentProfile | null; onProfileSaved: (profile: StudentProfile) => void }) {
   const { user } = useAuth()
   if (!user) return null
   return (
@@ -36,7 +36,7 @@ export default function Settings() {
       <PhotoCard userId={user.id} name={user.name} />
       <DetailsCard userId={user.id} />
       <AppearanceCard />
-      <AccountCard user={user} />
+      <AccountCard user={user} profile={profile} onProfileSaved={onProfileSaved} />
       {isDemoMode && <PasswordCard userId={user.id} />}
     </div>
   )
@@ -210,16 +210,68 @@ function DetailsCard({ userId }: { userId: string }) {
   )
 }
 
-/** The details the student signed up with. Shown only; they cannot be changed after sign-up. */
-function AccountCard({ user }: { user: User }) {
+const nameSchema = z.object({
+  name: z.string().trim().min(2, 'Please enter your name (at least 2 characters).').max(50, 'Please keep your name under 50 characters.'),
+})
+
+/** The details the student signed up with. Only the name can be changed; the email is fixed. */
+function AccountCard({ user, profile, onProfileSaved }: { user: User; profile: StudentProfile | null; onProfileSaved: (profile: StudentProfile) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [done, setDone] = useState(false)
+  const { register, handleSubmit, setError, reset, formState: { errors, isSubmitting } } = useForm<z.infer<typeof nameSchema>>({
+    resolver: zodResolver(nameSchema), mode: 'onSubmit', reValidateMode: 'onChange', defaultValues: { name: user.name },
+  })
+  const open = () => { reset({ name: user.name }); setDone(false); setEditing(true) }
+
+  const submit = handleSubmit(async ({ name }) => {
+    try {
+      if (name !== user.name) {
+        await auth.updateAccount(user.id, { name })
+        // The profile carries the name too (plans and reports use it), so both change together.
+        if (profile && profile.name !== name) {
+          const { id: _id, userId: _userId, assessment: _assessment, createdAt: _createdAt, updatedAt: _updatedAt, ...input } = profile
+          onProfileSaved(await api.saveProfile({ ...input, name }))
+        }
+      }
+      setEditing(false)
+      setDone(true)
+    } catch (error) {
+      setError('root', { message: errorMessage(error) })
+    }
+  })
+
+  const memberSince = new Date(user.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
   return (
     <section className="settings-card" aria-labelledby="settings-account">
-      <div className="settings-card-head"><div><h2 id="settings-account">Account</h2><p>The details you signed up with.</p></div></div>
-      <dl className="settings-facts">
-        <div><dt>Name</dt><dd>{user.name}</dd></div>
-        <div><dt>Email</dt><dd>{user.email}</dd></div>
-        <div><dt>Member since</dt><dd>{new Date(user.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</dd></div>
-      </dl>
+      <div className="settings-card-head">
+        <div><h2 id="settings-account">Account</h2><p>{editing ? 'Change your name, then save.' : 'The details you signed up with.'}</p></div>
+        {!editing && <button type="button" className="button button-ghost button-small" onClick={open}><Pencil size={14} /> Edit</button>}
+      </div>
+      {editing ? (
+        <form className="details-form" onSubmit={submit} noValidate>
+          {errors.root && <p className="form-error wide" role="alert"><CircleAlert size={15} /> {errors.root.message}</p>}
+          <div className="settings-field">
+            <label htmlFor="account-name">Name</label>
+            <input id="account-name" type="text" autoComplete="name" autoFocus {...register('name')} aria-invalid={!!errors.name} aria-describedby={errors.name ? 'account-name-error' : undefined} />
+            {errors.name && <span className="field-error" id="account-name-error"><CircleAlert size={13} /> {errors.name.message}</span>}
+          </div>
+          <dl className="settings-facts wide">
+            <div><dt>Email</dt><dd>{user.email}</dd></div>
+            <div><dt>Member since</dt><dd>{memberSince}</dd></div>
+          </dl>
+          <div className="settings-form-foot wide">
+            <button className="button button-primary button-small" type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? <><LoaderCircle size={15} className="spin" /> Saving…</> : 'Save changes'}</button>
+            <button className="button button-ghost button-small" type="button" onClick={() => setEditing(false)} disabled={isSubmitting}>Cancel</button>
+          </div>
+        </form>
+      ) : <>
+        <dl className="settings-facts">
+          <div><dt>Name</dt><dd>{user.name}</dd></div>
+          <div><dt>Email</dt><dd>{user.email}</dd></div>
+          <div><dt>Member since</dt><dd>{memberSince}</dd></div>
+        </dl>
+        {done && <p className="settings-message" role="status"><CircleCheck size={15} /> Account updated.</p>}
+      </>}
     </section>
   )
 }
