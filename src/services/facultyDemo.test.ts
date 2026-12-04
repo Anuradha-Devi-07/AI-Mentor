@@ -109,7 +109,9 @@ describe('demo faculty accounts', { timeout: 20000 }, () => {
     await auth.signIn({ email: 'mca@example.test', password: 'Passw0rd!' })
     const mentors = Object.fromEntries((await api.listFacultyProjects()).map(view => [view.project.id, view.mentor?.name]))
     expect(mentors).toEqual({ prj_cse: 'Dr Cse', prj_mca: 'Dr Mca' })
-    await expect(api.updateFacultyMe({ specializations: ['web'], capacity: 5, department: ' ' })).rejects.toMatchObject({ status: 422 })
+    // The department is locked after sign-up: another one is refused, a blank one keeps it.
+    await expect(api.updateFacultyMe({ specializations: ['web'], capacity: 5, department: 'Mechanical Engineering' })).rejects.toMatchObject({ status: 409 })
+    expect(await api.updateFacultyMe({ specializations: ['web', 'iot'], capacity: 6, department: ' ' })).toMatchObject({ department: 'Computer Applications', capacity: 6 })
     expect(await api.getFacultyMe()).toMatchObject({ id: mca.id, department: 'Computer Applications' })
     expect(cse.role).toBe('faculty')
   })

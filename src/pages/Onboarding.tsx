@@ -437,7 +437,7 @@ function ProfileSummary({ profile, email, onEdit, onNext }: { profile: StudentPr
         </div>
         {assessment.strengths.length > 0 && <div className="assessment-block"><span className="muted-label"><Sparkles size={13} /> YOUR STRENGTHS</span><div className="tag-list">{assessment.strengths.map(s => <span className="tag" key={s}>{s}</span>)}</div></div>}
         {assessment.growthAreas.length > 0 && <div className="assessment-block"><span className="muted-label"><TrendingUp size={13} /> WORTH GROWING</span><ul className="plain-list">{assessment.growthAreas.map(g => <li key={g}>{g}</li>)}</ul></div>}
-        {!hasProjects && <button type="button" className="button button-primary form-submit" onClick={onNext}>Share a project idea <ArrowRight size={16} /></button>}
+        {!hasProjects && <button type="button" className="button button-primary form-submit" onClick={onNext}>Share an idea <ArrowRight size={16} /></button>}
       </section>
     </div>
   )

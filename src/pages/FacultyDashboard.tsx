@@ -169,7 +169,7 @@ export default function FacultyDashboard() {
   )
 }
 
-/** Your department, areas and student limit, with a small form to change them. Asks for them when they are not set. */
+/** Your department (locked once set), areas and student limit, with a small form to change the areas and limit. Asks for them when they are not set. */
 function MentorProfileBar({ me, count, onSaved }: { me: FacultyMember; count: number; onSaved: (profile: FacultyMember) => void }) {
   const needsAreas = me.specializations.length === 0 || !me.department
   const [editing, setEditing] = useState(needsAreas)
@@ -183,7 +183,7 @@ function MentorProfileBar({ me, count, onSaved }: { me: FacultyMember; count: nu
     setSaving(true)
     setError(null)
     try {
-      const saved = await api.updateFacultyMe({ specializations: areas, capacity: Number(capacity), department })
+      const saved = await api.updateFacultyMe({ specializations: areas, capacity: Number(capacity), department: me.department || department })
       setEditing(false)
       onSaved(saved)
     } catch (e) { setError(errorMessage(e)) } finally { setSaving(false) }
@@ -201,17 +201,19 @@ function MentorProfileBar({ me, count, onSaved }: { me: FacultyMember; count: nu
     <section className="panel mentor-profile-form" aria-labelledby="mentor-areas">
       <h2 id="mentor-areas">{needsAreas ? 'Set your department and areas' : 'Your department, areas and student limit'}</h2>
       <p className="field-hint">New student projects come to you first when the student is in your department, then when the area matches. Students are shared out so each faculty member has about the same number.</p>
-      <label className="capacity-field department-field">Your department
-        <input type="text" list="department-suggestions" maxLength={80} placeholder="e.g. Computer Science and Engineering" value={department} onChange={event => setDepartment(event.target.value)} />
-        <datalist id="department-suggestions">{BRANCH_SUGGESTIONS.map(name => <option key={name} value={name} />)}</datalist>
-      </label>
+      {me.department
+        ? <p className="field-hint department-locked"><b>Department:</b> {me.department}. It is set at sign-up and cannot be changed.</p>
+        : <label className="capacity-field department-field">Your department
+          <input type="text" list="department-suggestions" maxLength={80} placeholder="e.g. Computer Science and Engineering" value={department} onChange={event => setDepartment(event.target.value)} />
+          <datalist id="department-suggestions">{BRANCH_SUGGESTIONS.map(name => <option key={name} value={name} />)}</datalist>
+        </label>}
       <SpecializationChips value={areas} onChange={setAreas} />
       <label className="capacity-field">Most students you can mentor
         <input type="number" min={1} max={60} inputMode="numeric" value={capacity} onChange={event => setCapacity(event.target.value)} />
       </label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="mentor-profile-actions">
-        <button type="button" className="button button-primary button-small" onClick={save} disabled={saving || !areas.length || department.trim().length < 2}>{saving ? 'Saving…' : 'Save'}</button>
+        <button type="button" className="button button-primary button-small" onClick={save} disabled={saving || !areas.length || (!me.department && department.trim().length < 2)}>{saving ? 'Saving…' : 'Save'}</button>
         {!needsAreas && <button type="button" className="button button-ghost button-small" onClick={() => setEditing(false)}>Cancel</button>}
       </div>
     </section>

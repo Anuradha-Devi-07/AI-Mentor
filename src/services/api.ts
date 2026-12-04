@@ -158,8 +158,16 @@ export const api = {
   /** Faculty: change your areas and limit. Projects without a mentor are assigned again. */
   async updateFacultyMe(profile: FacultyProfile): Promise<FacultyMember> {
     const faculty = requireFaculty()
-    const checked = checkFacultyProfile(profile)
-    if (!isDemoMode) return http<FacultyMember>('/faculty/me', { method: 'PUT', body: JSON.stringify(checked) })
+    const sent = (profile.department ?? '').trim()
+    if (!isDemoMode) {
+      // The server checks the department (it may already be locked); here only the areas and the limit are checked.
+      const checked = checkFacultyProfile({ ...profile, department: sent || 'Unchanged' })
+      return http<FacultyMember>('/faculty/me', { method: 'PUT', body: JSON.stringify({ ...checked, department: sent }) })
+    }
+    // The department is set once (at sign-up) and then locked. Older accounts without one may set it now.
+    const locked = (demoFacultyAccounts().find(member => member.id === faculty.id)?.department ?? '').trim()
+    if (locked && sent && sent.toLowerCase() !== locked.toLowerCase()) throw new ApiError('The department is set at sign-up and cannot be changed.', 409)
+    const checked = checkFacultyProfile({ ...profile, department: locked || sent })
     saveDemoFacultyProfile(faculty.id, checked)
     return demoMembers(demoAssignments()).find(member => member.id === faculty.id)!
   },

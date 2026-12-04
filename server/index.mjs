@@ -475,7 +475,15 @@ const server = createServer(async (request, response) => {
       if (request.method==='GET' && url.pathname==='/faculty/projects') { sendJson(request,response,200,listAllProjects()); return }
       if (request.method==='GET' && url.pathname==='/faculty/me') { sendJson(request,response,200,getFacultyProfile(user.id)); return }
       if (request.method==='PUT' && url.pathname==='/faculty/me') {
-        const profile=saveFacultyProfile(user.id, facultyProfileSchema.parse(await readJson(request)))
+        const raw=await readJson(request)
+        // The department is set once (at sign-up) and then locked; old accounts without one may set it now.
+        const saved=getFacultyProfile(user.id)?.department ?? ''
+        const sent=String(raw?.department ?? '').trim()
+        if (saved) {
+          if (sent && sent.toLowerCase() !== saved.trim().toLowerCase()) throw Object.assign(new Error('The department is set at sign-up and cannot be changed.'),{status:409})
+          raw.department=saved
+        }
+        const profile=saveFacultyProfile(user.id, facultyProfileSchema.parse(raw))
         assignUnassigned()
         sendJson(request,response,200,getFacultyProfile(user.id) ?? profile); return
       }

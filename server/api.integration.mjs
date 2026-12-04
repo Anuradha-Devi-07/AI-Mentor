@@ -584,5 +584,12 @@ test('a project goes to a teacher from the same department as the student first'
   const departmentOf=name=>members.find(member=>member.name===name)?.department
   assert.equal(departmentOf(await student('dept-s1@example.test','Dept CSE project','Computer Science and Engineering')),'Computer Science and Engineering')
   assert.equal(await student('dept-s2@example.test','Dept MCA project',' computer applications '),'Dr Dept Mca')
-  assert.equal((await request('/faculty/me',{method:'PUT',token:cse.token,body:{specializations:['web'],capacity:5}})).status,422,'the department is required when changing the profile')
+  // The department is locked after sign-up: a different one is refused, leaving it out keeps it.
+  const other=await request('/faculty/me',{method:'PUT',token:cse.token,body:{specializations:['web'],capacity:5,department:'Computer Applications'}})
+  assert.equal(other.status,409)
+  const same=await request('/faculty/me',{method:'PUT',token:cse.token,body:{specializations:['web','iot'],capacity:7,department:' computer science and engineering '}})
+  assert.equal(same.status,200)
+  const kept=await (await request('/faculty/me',{method:'PUT',token:cse.token,body:{specializations:['web'],capacity:5}})).json()
+  assert.equal(kept.department,'Computer Science and Engineering')
+  assert.equal(kept.capacity,5)
 })

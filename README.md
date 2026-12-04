@@ -19,7 +19,7 @@ A student describes a project idea in 2–3 lines. Four AI agents turn it into a
 - **Search and filters:** search by name, roll number, email or project. Filter by course, year and health. The filters stay in the address bar.
 - **Roll / register number:** required in the student profile, saved on the server and shown to faculty.
 - **Stable mentor summary:** the same input gives the same saved summary, with no new AI request.
-- **Onboarding:** the "Share a project idea" button is hidden for students who already have a project.
+- **Onboarding:** the "Share an idea" button on the profile page is hidden for students who already have a project. The empty pages (dashboard, projects, AI mentor, documentation) use the same "Share an idea" label.
 - **Fix:** deleting a project or a note now works with the server (CORS allows DELETE).
 - **Documents:** the project report (27 pages) and the 12-slide final deck are in `docs/`. `docs/ARCHITECTURE.md` and `docs/DEMO_GUIDE.md` are updated.
 - **Tests:** 62 unit tests and 28 server tests pass, and `npm run build` passes.
@@ -104,7 +104,7 @@ npm run build   # type check and production build
 
 ## Known limitations
 
-- **Live AI mode** was tested on 29 Nov 2026 with Gemini (`gemini-flash-lite-latest`): all four agents and the mentor worked. AI-written quiz questions and plan adjustment in live mode were not tried yet.
+- **Live AI mode:** AI-written quiz questions and plan adjustment in live mode were not tried yet.
 - In demo mode the mentor and the quiz are built in, not real AI. The extra quiz questions should be reviewed by a subject expert.
 - Saved **in this browser only**: profile photo, personal details (bio, phone, GitHub, LinkedIn), and the ticks on weekly tasks. The **roll / register number** is required in the profile and saved on the server, so faculty can see it and search by it. The week status itself is saved normally and reaches the server.
 - Password change works in demo mode only. With the server, the password card is hidden.
@@ -122,7 +122,7 @@ Faculty see every student project. They can send feedback, but they cannot chang
   3. same area in another department, under their limit;
   4. anyone under their limit;
   5. if everyone is full, the faculty member with the fewest students.
-  Projects made before any faculty signed up are assigned when a faculty member joins. A mentor can hand a student over to another faculty member. The student sees "Faculty mentor: …" on the project page. Faculty can change their department, areas and limit with **Change** on the dashboard. Faculty accounts made before departments existed are asked to set one.
+  Projects made before any faculty signed up are assigned when a faculty member joins. A mentor can hand a student over to another faculty member. The student sees "Faculty mentor: …" on the project page. Faculty can change their areas and limit with **Change** on the dashboard. The department is set at sign-up and then locked (a different one is refused with 409). Faculty accounts made before departments existed are asked to set one, once.
 - **Student projects** (`/faculty`): **My students** (default) or **All projects**, counts, filter chips, and one row per project with week, progress, health and last update. The worst projects come first.
 - **Search and filters:** search by student name, email or project title, and filter by course, year and health. The filters stay in the address bar, so going back from a project keeps them.
 - **Project page** (`/faculty/projects/:id`): mentor summary, feedback to the student, weekly plan, health score with its four factors, top risks and weekly check-ins.
@@ -156,12 +156,11 @@ npm install
 npm run dev
 ```
 
-### Run with the authenticated backend and a real AI model (OpenAI or Gemini)
+### Run with the authenticated backend and a real AI model (OpenAI)
 
 1. Copy `.env.example` to `.env` in the project root. The backend also reads `server/.env` for compatibility with setups that created the file from inside the `server` folder; values in `server/.env` take precedence if both files define the same setting.
-2. Set `JWT_SECRET` to a random secret and `LLM_API_KEY` to your API key in `.env`. Never put either value in a `VITE_` variable or share it in chat. To allow faculty sign-up, also set `FACULTY_ACCESS_CODE` to a code you give only to faculty.
+2. Set `JWT_SECRET` to a random secret and `LLM_API_KEY` to your OpenAI API key in `.env`. Never put either value in a `VITE_` variable or share it in chat. To allow faculty sign-up, also set `FACULTY_ACCESS_CODE` to a code you give only to faculty.
    - **OpenAI:** keep `LLM_BASE_URL=https://api.openai.com/v1` and `LLM_MODEL=gpt-4o-mini`.
-   - **Gemini:** get a key at aistudio.google.com, then set `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai` and a current Flash model, for example `LLM_MODEL=gemini-flash-lite-latest`. Older names such as `gemini-2.5-flash` are no longer offered to new keys. On Google's free tier, Google may use the data you send to improve its products, so use made-up test projects.
    - Optional: `LLM_MAX_TOKENS` (default 4000) limits each answer; `LLM_TIMEOUT_MS` (default 60000) limits the wait for each request.
 3. Leave `VITE_API_BASE_URL=http://127.0.0.1:3000`; it switches account and project data to the server. The SQLite database lives at `server/data/projectmentor.sqlite`, resolved from the project folder regardless of which terminal folder starts the server. The API prints the full database path at startup.
 4. Open two terminals in the project folder:

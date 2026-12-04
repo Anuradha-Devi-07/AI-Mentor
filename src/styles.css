@@ -2737,6 +2737,9 @@ html { scroll-padding-top: 72px; }
 .mentor-profile-form h2 { margin: 0 0 4px; font-size: 17px; }
 .capacity-field { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; font-size: 14px; font-weight: 500; color: var(--text-2); }
 .capacity-field input { width: 84px; height: 36px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 14px; }
+.capacity-field.department-field { flex-wrap: wrap; }
+.capacity-field.department-field input { flex: 1 1 280px; width: auto; max-width: 420px; }
+.department-locked { margin: 12px 0 4px; }
 .mentor-profile-actions { display: flex; gap: 8px; margin-top: 12px; }
 
 .scope-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; }

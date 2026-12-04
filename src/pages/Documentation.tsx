@@ -90,7 +90,7 @@ export default function Documentation() {
     <span className="docs-empty-icon"><BookOpenText size={22} /></span><span className="muted-label">DOCUMENTATION</span>
     <h1>Your project reports will live here.</h1><p>Create a project first. Then generate a synopsis, methodology, progress report, or final report here.</p>
     {error && <p className="form-error" role="alert"><CircleAlert size={15} /> {error}</p>}
-    <Link className="button button-primary" to="/create">Start a project</Link>
+    <Link className="button button-primary" to="/create">Share an idea</Link>
   </section>
 
   return <section className="documentation-page" aria-labelledby="documentation-title">

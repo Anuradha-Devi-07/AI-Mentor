@@ -159,7 +159,7 @@ export default function Mentor() {
     <h1>Start with a project idea</h1>
     <p>Your mentor uses your project plan to make its guidance relevant, so share an idea first.</p>
     {(error || loadError) && <p className="form-error" role="alert"><CircleAlert size={15} /> {error || loadError}</p>}
-    <Link className="button button-primary" to="/create">Create a project <ArrowRight size={16} /></Link>
+    <Link className="button button-primary" to="/create">Share an idea <ArrowRight size={16} /></Link>
   </section>
 
   const hasPlan = project.milestonesTotal > 0

@@ -334,7 +334,7 @@ function Dashboard({ name, profile }: { name: string; profile: StudentProfile | 
           <div className="dash-col">
             {focus && results && factors && (
               <section className="panel" aria-labelledby="dash-health">
-                <div className="panel-head"><h2 id="dash-health">Project health</h2><Link className="link-button" to={`/projects/${focus.id}`}>Details <ArrowRight size={14} /></Link></div>
+                <div className="panel-head"><h2 id="dash-health">Project health</h2></div>
                 <div className="health-score">
                   <strong>{results.feasibility.score}<small> / 100</small></strong>
                   <span><i className={`dot dot-${meterTone(results.feasibility.score)}`} /> {results.feasibility.verdict}</span>
