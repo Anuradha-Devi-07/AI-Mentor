@@ -7,7 +7,7 @@ import { useAuth } from '../auth/AuthContext'
 import { Avatar } from '../components/Avatar'
 import { errorMessage } from '../components/ui'
 import { preparePhoto, removeAvatar, saveAvatar, useAvatar } from '../lib/avatar'
-import { BIO_MAX, ROLL_MAX, cleanPhone, getDetails, githubUrl, linkLabel, linkedinUrl, saveDetails, type PersonalDetails } from '../lib/personalDetails'
+import { BIO_MAX, cleanPhone, getDetails, githubUrl, linkLabel, linkedinUrl, saveDetails, type PersonalDetails } from '../lib/personalDetails'
 import { useThemePreference, type ThemePreference } from '../lib/theme'
 import { ApiError, api, isDemoMode } from '../services/api'
 import { auth } from '../services/auth'
@@ -147,13 +147,12 @@ function PasswordCard({ userId }: { userId: string }) {
 const optional = <T extends string | null>(check: (value: string) => T, message: string) => z.string().refine(value => check(value) !== null, message)
 const detailsSchema = z.object({
   bio: z.string().trim().max(BIO_MAX, `Keep your bio under ${BIO_MAX} characters.`),
-  rollNumber: z.string().trim().max(ROLL_MAX, `Keep this under ${ROLL_MAX} characters.`).regex(/^[\w\s./-]*$/, 'Use letters, numbers, spaces and - / . only.'),
   phone: optional(cleanPhone, 'Enter a phone number with 7 to 15 digits, like +91 98765 43210.'),
   github: optional(githubUrl, 'Enter your GitHub username or a github.com link.'),
   linkedin: optional(linkedinUrl, 'Enter your LinkedIn profile link, like linkedin.com/in/your-name.'),
 })
 type DetailsForm = z.infer<typeof detailsSchema>
-const toForm = (details: PersonalDetails): DetailsForm => ({ bio: details.bio ?? '', rollNumber: details.rollNumber ?? '', phone: details.phone ?? '', github: details.github ? linkLabel(details.github) : '', linkedin: details.linkedin ? linkLabel(details.linkedin) : '' })
+const toForm = (details: PersonalDetails): DetailsForm => ({ bio: details.bio ?? '', phone: details.phone ?? '', github: details.github ? linkLabel(details.github) : '', linkedin: details.linkedin ? linkLabel(details.linkedin) : '' })
 
 /** Optional details about the student. Kept in this browser only. */
 function DetailsCard({ userId }: { userId: string }) {
@@ -164,7 +163,8 @@ function DetailsCard({ userId }: { userId: string }) {
   const bioLength = watch('bio').length
 
   const submit = handleSubmit(values => {
-    saveDetails(userId, { bio: values.bio, rollNumber: values.rollNumber, phone: cleanPhone(values.phone) ?? '', github: githubUrl(values.github) ?? '', linkedin: linkedinUrl(values.linkedin) ?? '' })
+    // The roll number now lives in the profile; an older one saved here is kept until the profile takes it over.
+    saveDetails(userId, { bio: values.bio, rollNumber: getDetails(userId).rollNumber, phone: cleanPhone(values.phone) ?? '', github: githubUrl(values.github) ?? '', linkedin: linkedinUrl(values.linkedin) ?? '' })
     // Show what was saved: a username becomes a full link, extra spaces go.
     reset(toForm(getDetails(userId)))
     setDone(true)
@@ -180,11 +180,6 @@ function DetailsCard({ userId }: { userId: string }) {
           <label htmlFor="details-bio">Bio <span className={bioLength > BIO_MAX ? 'field-count over' : 'field-count'}>{bioLength} / {BIO_MAX}</span></label>
           <textarea rows={3} placeholder="A line or two about you and what you like to build." {...field('bio')} />
           {problem('bio')}
-        </div>
-        <div className="settings-field">
-          <label htmlFor="details-rollNumber">Roll / register number</label>
-          <input type="text" placeholder="e.g. 21MCA045" autoComplete="off" {...field('rollNumber')} />
-          {problem('rollNumber')}
         </div>
         <div className="settings-field">
           <label htmlFor="details-phone">Phone number</label>

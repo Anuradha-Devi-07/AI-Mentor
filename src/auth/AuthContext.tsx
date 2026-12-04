@@ -32,10 +32,20 @@ export function useAuth() {
   return value
 }
 
-/** Sends signed-out visitors to sign in, then brings them back to the page they wanted. */
+/** Student pages: sends signed-out visitors to sign in (then back), and faculty to their dashboard. */
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { user } = useAuth()
   const location = useLocation()
   if (!user) return <Navigate to="/sign-in" replace state={{ from: location.pathname }} />
+  if (user.role === 'faculty') return <Navigate to="/faculty" replace />
+  return children
+}
+
+/** Faculty pages: only faculty accounts get in; students go back to their own dashboard. */
+export function RequireFaculty({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  const location = useLocation()
+  if (!user) return <Navigate to="/sign-in" replace state={{ from: location.pathname }} />
+  if (user.role !== 'faculty') return <Navigate to="/" replace />
   return children
 }

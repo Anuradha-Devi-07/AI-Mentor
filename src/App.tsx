@@ -2,7 +2,7 @@ import { useEffect, useState, Suspense, lazy } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { BookOpenText, FolderKanban, LayoutDashboard, MessageCircle, PanelLeftClose, PanelLeftOpen, Plus, Settings as SettingsIcon, UserRound } from 'lucide-react'
-import { RequireAuth, useAuth } from './auth/AuthContext'
+import { RequireAuth, RequireFaculty, useAuth } from './auth/AuthContext'
 import { Brand, PageLoading } from './components/ui'
 import { UserMenu } from './components/UserMenu'
 import { ThemeMenu, ThemeToggle } from './components/ThemeMenu'
@@ -17,6 +17,8 @@ const ProjectRun = lazy(() => import('./pages/ProjectRun'))
 const Mentor = lazy(() => import('./pages/Mentor'))
 const Documentation = lazy(() => import('./pages/Documentation'))
 const Settings = lazy(() => import('./pages/Settings'))
+const FacultyDashboard = lazy(() => import('./pages/FacultyDashboard'))
+const FacultyProject = lazy(() => import('./pages/FacultyProject'))
 import { ForgotPassword, Register, SignIn } from './pages/Auth'
 
 const pageTitle = (pathname: string) =>
@@ -30,6 +32,8 @@ const pageTitle = (pathname: string) =>
         : pathname === '/mentor' ? 'AI Mentor · Stratum'
           : pathname === '/documentation' ? 'Documentation & Reports · Stratum'
         : pathname.startsWith('/projects/') ? 'Project · Stratum'
+          : pathname === '/faculty' ? 'Faculty dashboard · Stratum'
+            : pathname.startsWith('/faculty/') ? 'Student project · Stratum'
           : 'Stratum — Academic Project Mentor'
 
 /** Scrolls to the top on page change, or to the #section in the URL once it has rendered. */
@@ -54,13 +58,14 @@ function App() {
   const { user } = useAuth()
   const [profile, setProfile] = useState<StudentProfile | null>(() => api.getProfile())
   const isLanding = location.pathname === '/' && !user
+  const isFaculty = user?.role === 'faculty'
   const isStudentShell = Boolean(user && !['/sign-in', '/register', '/forgot-password'].includes(location.pathname))
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   // Each account has its own profile: reload it whenever someone signs in or out.
   useEffect(() => {
     let cancelled=false
     setProfile(api.getProfile())
-    if(user) api.loadProfile().then(value=>{if(!cancelled)setProfile(value)}).catch(()=>{})
+    if(user && user.role !== 'faculty') api.loadProfile().then(value=>{if(!cancelled)setProfile(value)}).catch(()=>{})
     return ()=>{cancelled=true}
   }, [user?.id])
   useScrollManager()
@@ -80,7 +85,7 @@ function App() {
               <Link className="nav-link nav-section" to="/#faq">FAQ</Link>
             </>}
             {user ? <>
-              <Link className="button button-small button-light nav-create" to="/create"><Plus size={14} /> New idea</Link>
+              {!isFaculty && <Link className="button button-small button-light nav-create" to="/create"><Plus size={14} /> New idea</Link>}
               <ThemeToggle />
               <UserMenu />
             </> : <>
@@ -92,13 +97,17 @@ function App() {
         </div>
       </header>
 
-      {isStudentShell && <StudentSidebar collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(value => !value)} />}
+      {isStudentShell && (isFaculty
+        ? <FacultySidebar collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(value => !value)} />
+        : <StudentSidebar collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(value => !value)} />)}
 
       <AnimatePresence mode="wait">
         <motion.main id="main" tabIndex={-1} key={location.pathname} className={isLanding ? 'page landing-page' : 'page section-wrap'} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: .15 }}>
           <Suspense fallback={<PageLoading message="Loading page…" />}>
             <Routes location={location}>
-              <Route path="/" element={<Home profile={profile} />} />
+              <Route path="/" element={isFaculty ? <Navigate to="/faculty" replace /> : <Home profile={profile} />} />
+              <Route path="/faculty" element={<RequireFaculty><FacultyDashboard /></RequireFaculty>} />
+              <Route path="/faculty/projects/:projectId" element={<RequireFaculty><FacultyProject /></RequireFaculty>} />
               <Route path="/register" element={<Register />} />
               <Route path="/sign-in" element={<SignIn />} />
               <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -138,6 +147,19 @@ function StudentSidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
       {primary.map(item => <NavLink key={item.to} to={item.to} end={item.end} title={collapsed ? item.label : undefined} className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}${item.wideOnly ? ' wide-only' : ''}`}><item.icon size={17} /><span className="sidebar-full">{item.label}</span><span className="sidebar-short" aria-hidden="true">{item.short}</span></NavLink>)}
     </nav>
     <Link className="sidebar-cta" to="/create" title={collapsed ? 'New idea' : undefined}><Plus size={16} /><span>New idea</span></Link>
+  </aside>
+}
+
+/** Faculty only monitor projects, so their menu has the dashboard alone. */
+function FacultySidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  return <aside className="student-sidebar" data-collapsed={collapsed} aria-label="Faculty workspace">
+    <button className="sidebar-label" type="button" aria-expanded={!collapsed} onClick={onToggle} title={collapsed ? 'Expand faculty menu' : 'Collapse faculty menu'}>
+      <span className="sidebar-label-full">FACULTY</span><span className="sidebar-label-short">FAC</span>
+      {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+    </button>
+    <nav aria-label="Faculty navigation" className="sidebar-links">
+      <NavLink to="/faculty" title={collapsed ? 'Student projects' : undefined} className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}><LayoutDashboard size={17} /><span className="sidebar-full">Student projects</span><span className="sidebar-short" aria-hidden="true">Projects</span></NavLink>
+    </nav>
   </aside>
 }
 

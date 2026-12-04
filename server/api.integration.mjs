@@ -7,7 +7,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-let mock, apiProcess, apiUrl, folder, providerCalls=0, providerDelayMs=0, providerMode='invalid'
+let mock, apiProcess, apiUrl, folder, providerCalls=0, providerDelayMs=0, providerMode='invalid', systemPrompts=[], retryMessages=[], feasibilityCalls=0
+const FACULTY_CODE='faculty-test-code'
 const request=async(path,{token,method='GET',body}={})=>fetch(`${apiUrl}${path}`,{method,headers:{...(body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:`Bearer ${token}`}:{})},body:body?JSON.stringify(body):undefined})
 const unusedPort=()=>new Promise(resolve=>{const server=createServer();server.listen(0,'127.0.0.1',()=>{const port=server.address().port;server.close(()=>resolve(port))})})
 
@@ -19,8 +20,11 @@ before(async()=>{
     for await(const chunk of req) chunks.push(chunk)
     const payload=JSON.parse(Buffer.concat(chunks).toString())
     const system=payload.messages?.[0]?.content??''
+    systemPrompts.push(system)
     const context=JSON.parse(payload.messages?.[1]?.content??'{}')
     let response={invalid:true}
+    if(payload.messages.length>2) retryMessages.push(payload.messages.at(-1).content)
+    if(providerMode==='analysis') response=analysisReply(system,context)
     if(providerMode==='mentor'&&system.includes('Academic Project Mentor')) response={reply:'Start with one small test of the attendance flow, then discuss the result at your next check-in.'}
     if(providerMode==='planner'&&system.includes('Milestone Planning Agent')) {
       const duration=context.project.durationWeeks
@@ -39,11 +43,36 @@ before(async()=>{
   await new Promise(resolve=>mock.listen(0,'127.0.0.1',resolve))
   const providerPort=mock.address().port
   const port=await unusedPort();apiUrl=`http://127.0.0.1:${port}`
-  apiProcess=spawn(process.execPath,['server/index.mjs'],{cwd:process.cwd(),env:{...process.env,PORT:String(port),FRONTEND_ORIGIN:'http://localhost:5173',JWT_SECRET:'integration-test-only-secret',LLM_API_KEY:'mock-key',LLM_BASE_URL:`http://127.0.0.1:${providerPort}/v1`,DB_PATH:join(folder,'test.sqlite')}})
+  apiProcess=spawn(process.execPath,['server/index.mjs'],{cwd:process.cwd(),env:{...process.env,PORT:String(port),FRONTEND_ORIGIN:'http://localhost:5173',JWT_SECRET:'integration-test-only-secret',LLM_API_KEY:'mock-key',LLM_BASE_URL:`http://127.0.0.1:${providerPort}/v1`,DB_PATH:join(folder,'test.sqlite'),FACULTY_ACCESS_CODE:FACULTY_CODE}})
   let ready=false
   for(let i=0;i<80;i++) { try {const response=await fetch(`${apiUrl}/health`);if(response.ok){ready=true;break}}catch{} await new Promise(resolve=>setTimeout(resolve,100)) }
   assert.equal(ready,true,'API server should start')
 })
+
+/** Valid answers for every agent, so a whole run can finish. The first feasibility answer is wrong on purpose, to test the corrected retry. */
+function analysisReply(system,context) {
+  const score=(value)=>({score:value,summary:'Supported by the student profile.'})
+  if(system.includes('Feasibility Analysis specialist')) {
+    feasibilityCalls+=1
+    if(feasibilityCalls===1) return {score:80}
+    return {score:78,verdict:'Feasible with Modifications',notes:['Scope is realistic for six weeks.'],technicalFeasibility:score(80),skillFeasibility:score(70),timeFeasibility:score(75),resourceFeasibility:score(85),implementationComplexity:'Moderate',requiredPrerequisites:['JavaScript basics'],technicalChallenges:['Reliable attendance records'],risks:['Scope creep'],recommendations:['Keep the MVP small.'],strengths:['Clear users'],weaknesses:['Limited testing time']}
+  }
+  if(system.includes('Scope and Technology specialist')) return {projectTitle:context.project.title,problemStatement:'Attendance is hard to track.',projectObjectives:['Record attendance'],targetUsers:'Teachers',proposedSolution:'A small web app.',functionalRequirements:['Mark attendance'],nonFunctionalRequirements:['Fast'],coreFeatures:['Attendance form'],optionalAdvancedFeatures:[],mvp:['Attendance form'],projectModules:['Attendance'],projectBoundaries:['One class'],inScope:['Attendance entry'],outOfScope:['Payroll'],expectedDeliverables:['Working app'],successCriteria:['Teachers record a class in a minute'],dependenciesAndAssumptions:[],techStack:[{layer:'Frontend',choice:'React',reason:'Simple UI.',advantages:['Popular'],limitations:['Setup'],alternatives:['Vue'],learningDifficulty:'Moderate',compatibility:'Works with any API.'}],summary:'A focused attendance tracker.'}
+  if(system.includes('Milestone Planning')) {
+    const duration=context.project.durationWeeks
+    return {projectDurationWeeks:duration,totalWeeks:duration,summary:'Week-by-week plan.',milestones:Array.from({length:duration},(_,index)=>({week:index+1,title:`Week ${index+1} build`,tasks:['Build and test one increment.'],dependencies:[],estimatedHours:4,deliverables:['Increment'],status:'planned',requiredSkills:['JavaScript'],testingCheckpoint:'Main flow works.',riskMitigation:'Keep it small.'}))}
+  }
+  if(system.includes('Risk Assessment specialist')) return {risks:[{title:'Scope creep',severity:'medium',mitigation:'Freeze the MVP.'},{title:'Testing time',severity:'high',mitigation:'Test every week.'}],summary:'Manageable risks.'}
+  if(system.includes('Academic Project Mentor')) return {reply:'Good progress. Test the form with five students next.'}
+  if(system.includes('Mentor Summary specialist')) return {summary:`The student finished week 1 and reported a blocker. Context had ${context.milestones.length} milestones and ${context.checkIns.length} check-in.`,completed:['Attendance form'],blockers:['Date picker bug'],nextSteps:['Fix the date picker'],attention:'watch',attentionReason:'One blocker reported this week.'}
+  return {invalid:true}
+}
+
+async function waitForRun(runId,token) {
+  let current
+  for(let i=0;i<120;i++) { current=await (await request(`/pipeline-runs/${runId}`,{token})).json(); if(['failed','completed','cancelled'].includes(current.status))break; await new Promise(resolve=>setTimeout(resolve,50)) }
+  return current
+}
 
 after(async()=>{
   if(apiProcess&&apiProcess.exitCode===null) await new Promise(resolve=>{apiProcess.once('exit',resolve);apiProcess.kill()})
@@ -51,16 +80,16 @@ after(async()=>{
   if(folder) await rm(folder,{recursive:true,force:true})
 })
 
-async function createStudentProject(email,title='Milestone 3 project') {
+async function createStudentProject(email,title='Milestone 3 project',domain='web',branch) {
   const student=await (await request('/auth/register',{method:'POST',body:{name:'Milestone Student',email,password:'SecurePass123'}})).json()
   const profile=await (await request('/students',{method:'POST',token:student.token,body:{
-    name:'Milestone Student',course:'Computer Science',year:'2nd year',
+    name:'Milestone Student',rollNumber:'21CS001',course:'Computer Science',year:'2nd year',...(branch?{branch}:{}),
     skills:[{skill:'JavaScript',category:'programming',level:2,selfLevel:2}],
     priorProjects:'one',weeklyHours:8,
     assessment:{score:55,level:'intermediate',strengths:['JavaScript'],growthAreas:[],verifiedShare:0,assessedAt:new Date().toISOString()},
   }})).json()
   const project=await (await request('/projects',{method:'POST',token:student.token,body:{
-    studentId:profile.id,title,description:'A web application to record and review classroom attendance for a small student group.',domain:'web',durationWeeks:6,
+    studentId:profile.id,title,description:'A web application to record and review classroom attendance for a small student group.',domain,durationWeeks:6,
   }})).json()
   return {student,profile,project}
 }
@@ -112,6 +141,17 @@ test('server auth, SQLite persistence, ownership isolation, and per-agent valida
   assert.match(current.steps[0].error,/retry/i)
   assert.equal(providerCalls,2,'invalid first-agent output should be retried once')
   assert.equal((await request(`/pipeline-runs/${run.id}`,{token:second.token})).status,404)
+})
+
+test('every agent request tells the model the exact JSON fields to return',async()=>{
+  systemPrompts=[]
+  const {student,project}=await createStudentProject('schema@example.test','Schema prompt project')
+  const run=await (await request(`/projects/${project.id}/pipeline-runs`,{method:'POST',token:student.token})).json()
+  let current
+  for(let i=0;i<120;i++) { current=await (await request(`/pipeline-runs/${run.id}`,{token:student.token})).json(); if(['failed','completed'].includes(current.status))break; await new Promise(resolve=>setTimeout(resolve,50)) }
+  const feasibilityPrompt=systemPrompts.find(text=>text.includes('Feasibility Analysis'))
+  assert.ok(feasibilityPrompt,'the feasibility agent should call the provider')
+  for(const field of ['"properties"','"required"','technicalFeasibility','skillFeasibility','implementationComplexity']) assert.ok(feasibilityPrompt.includes(field),`prompt should name ${field}`)
 })
 
 test('unauthenticated project access is rejected',async()=>{
@@ -267,6 +307,8 @@ test('report generation rate limit is independent per user',async()=>{
     const response=await request(`/projects/${project2.id}/reports`,{method:'POST',token:student2.token,body:{kind:'synopsis'}})
     assert.equal(response.status,201)
   }
+})
+
 test('report generation rate limit is independent per project',async()=>{
   const student=await (await request('/auth/register',{method:'POST',body:{name:'Project User',email:'projectuser@example.test',password:'SecurePass123'}})).json()
   const profile=await (await request('/students',{method:'POST',token:student.token,body:{name:'Project User',course:'Computer Science',year:'2nd year',skills:[{skill:'JavaScript',category:'programming',level:2,selfLevel:2}],priorProjects:'one',weeklyHours:8,assessment:{score:0,level:'beginner',strengths:[],growthAreas:[],verifiedShare:0,assessedAt:new Date().toISOString()}}})).json()
@@ -358,4 +400,189 @@ test('audit logs never contain sensitive data',async()=>{
 test('audit logger failures do not break app',async()=>{
   assert.ok(true,'Verified by source: auditLog wrapped in try/catch')
 })
+
+test('end to end: idea, four agents, progress, mentor, report, then faculty monitoring with an AI summary',async()=>{
+  providerMode='analysis'; feasibilityCalls=0; retryMessages=[]
+  try {
+    const {student,project}=await createStudentProject('e2e-student@example.test','End to end attendance tracker')
+    assert.equal(student.user.role,'student')
+
+    // Modules 2-5: the four agents produce a validated blueprint.
+    const run=await (await request(`/projects/${project.id}/pipeline-runs`,{method:'POST',token:student.token})).json()
+    const finished=await waitForRun(run.id,student.token)
+    assert.equal(finished.status,'completed',finished.error)
+    assert.deepEqual(finished.steps.map(step=>step.status),['completed','completed','completed','completed'])
+    assert.equal(finished.results.plan.milestones.length,6)
+    // The retry told the model what was wrong with its first answer.
+    assert.ok(retryMessages.some(text=>/failed validation/.test(text)&&/verdict/.test(text)),'retry should name the invalid fields')
+
+    // A progress update triggers a planner adjustment that keeps the completed week.
+    const update=await (await request(`/projects/${project.id}/milestones/1`,{method:'PUT',token:student.token,body:{status:'done'}})).json()
+    const adjusted=await waitForRun(update.adjustmentRun.id,student.token)
+    assert.equal(adjusted.status,'completed',adjusted.error)
+    assert.equal(adjusted.results.plan.milestones[0].status,'done')
+
+    // Module 6: weekly check-in with the mentor.
+    const checkIn=await request(`/projects/${project.id}/mentor/messages`,{method:'POST',token:student.token,body:{text:'Weekly check-in (week 1)\nCompleted: Attendance form\nBlockers: Date picker bug\nNext focus: Fix the date picker'}})
+    assert.equal(checkIn.status,201)
+
+    // Module 7: progress report from saved data.
+    const report=await (await request(`/projects/${project.id}/reports`,{method:'POST',token:student.token,body:{kind:'progress'}})).json()
+    assert.match(report.content,/1 of 6 milestones marked complete/)
+
+    // Module 8: faculty sign-up needs the right code; students cannot open faculty routes.
+    assert.equal((await request('/auth/register',{method:'POST',body:{name:'Wrong Code',email:'wrong-code@example.test',password:'SecurePass123',role:'faculty',facultyCode:'guess'}})).status,403)
+    assert.equal((await request('/faculty/projects',{token:student.token})).status,403)
+    const faculty=await (await request('/auth/register',{method:'POST',body:{name:'Dr Mentor',email:'faculty@example.test',password:'SecurePass123',role:'faculty',facultyCode:FACULTY_CODE,department:'Computer Science and Engineering',specializations:['web']}})).json()
+    assert.equal(faculty.user.role,'faculty')
+    const login=await (await request('/auth/login',{method:'POST',body:{email:'faculty@example.test',password:'SecurePass123'}})).json()
+    assert.equal(login.user.role,'faculty')
+
+    const list=await (await request('/faculty/projects',{token:faculty.token})).json()
+    const listed=list.find(item=>item.project.id===project.id)
+    assert.ok(listed,'faculty should see every student project')
+    assert.equal(listed.student.name,'Milestone Student')
+    assert.equal(listed.student.rollNumber,'21CS001')
+    assert.equal(listed.run.status,'completed')
+    assert.equal(listed.progress[0].status,'done')
+    assert.ok(listed.lastCheckInAt)
+    assert.equal(listed.summary,null)
+
+    const detail=await (await request(`/faculty/projects/${project.id}`,{token:faculty.token})).json()
+    assert.equal(detail.checkIns.length,1)
+    assert.ok(detail.recentMessages.length>=2)
+
+    const summaryResponse=await request(`/faculty/projects/${project.id}/summary`,{method:'POST',token:faculty.token})
+    const summary=await summaryResponse.json()
+    assert.equal(summaryResponse.status,201,JSON.stringify(summary))
+    assert.equal(summary.attention,'watch')
+    assert.equal(summary.source,'ai')
+    assert.match(summary.summary,/6 milestones and 1 check-in/)
+    const again=await (await request(`/faculty/projects/${project.id}`,{token:faculty.token})).json()
+    assert.equal(again.summary.attention,'watch')
+
+    // Refresh with no new activity keeps the saved summary and does not ask the AI again.
+    const callsBefore=providerCalls
+    const sameResponse=await request(`/faculty/projects/${project.id}/summary`,{method:'POST',token:faculty.token})
+    const same=await sameResponse.json()
+    assert.equal(sameResponse.status,200)
+    assert.equal(same.unchanged,true)
+    assert.equal(same.createdAt,summary.createdAt)
+    assert.equal(providerCalls,callsBefore,'an unchanged project should not call the AI')
+
+    // New student activity gives a new summary.
+    assert.equal((await request(`/projects/${project.id}/mentor/messages`,{method:'POST',token:student.token,body:{text:'How should I test the date picker?'}})).status,201)
+    const freshResponse=await request(`/faculty/projects/${project.id}/summary`,{method:'POST',token:faculty.token})
+    const fresh=await freshResponse.json()
+    assert.equal(freshResponse.status,201,JSON.stringify(fresh))
+    assert.equal(fresh.unchanged,undefined)
+    assert.notEqual(fresh.fingerprint,summary.fingerprint)
+
+    // Faculty only monitor: student routes still check ownership.
+    assert.equal((await request(`/projects/${project.id}`,{token:faculty.token})).status,404)
+    assert.equal((await request('/faculty/projects/missing',{token:faculty.token})).status,404)
+  } finally { providerMode='invalid' }
+})
+
+test('faculty routes need a signed-in faculty account',async()=>{
+  assert.equal((await request('/faculty/projects')).status,401)
+})
+
+test('faculty feedback notes reach only the student who owns the project',async()=>{
+  const {student,project}=await createStudentProject('notes-student@example.test','Feedback project')
+  const other=await createStudentProject('notes-other@example.test','Other project')
+  const facultyA=await (await request('/auth/register',{method:'POST',body:{name:'Dr Notes',email:'notes-a@example.test',password:'SecurePass123',role:'faculty',facultyCode:FACULTY_CODE,department:'Computer Science and Engineering',specializations:['web']}})).json()
+  const facultyB=await (await request('/auth/register',{method:'POST',body:{name:'Dr Other',email:'notes-b@example.test',password:'SecurePass123',role:'faculty',facultyCode:FACULTY_CODE,department:'Computer Science and Engineering',specializations:['web']}})).json()
+
+  assert.equal((await request(`/projects/${project.id}/notes`,{token:student.token}).then(r=>r.json())).length,0)
+  assert.equal((await request(`/faculty/projects/${project.id}/notes`,{method:'POST',token:facultyA.token,body:{text:'   '}})).status,422)
+  assert.equal((await request(`/faculty/projects/${project.id}/notes`,{method:'POST',token:facultyA.token,body:{text:'x'.repeat(1001)}})).status,422)
+  assert.equal((await request(`/faculty/projects/${project.id}/notes`,{method:'POST',token:student.token,body:{text:'I am not faculty'}})).status,403)
+  assert.equal((await request('/faculty/projects/missing/notes',{method:'POST',token:facultyA.token,body:{text:'Hello'}})).status,404)
+
+  const sent=await request(`/faculty/projects/${project.id}/notes`,{method:'POST',token:facultyA.token,body:{text:'  Good start. Finish the date picker before week 2.  '}})
+  assert.equal(sent.status,201)
+  const note=await sent.json()
+  assert.equal(note.text,'Good start. Finish the date picker before week 2.')
+  assert.equal(note.authorName,'Dr Notes')
+
+  const seen=await (await request(`/projects/${project.id}/notes`,{token:student.token})).json()
+  assert.deepEqual(seen.map(item=>item.id),[note.id])
+  assert.equal(seen[0].authorName,'Dr Notes')
+  assert.equal((await request(`/projects/${project.id}/notes`,{token:other.student.token})).status,404)
+  assert.equal((await request(`/projects/${other.project.id}/notes`,{token:other.student.token}).then(r=>r.json())).length,0)
+  const detail=await (await request(`/faculty/projects/${project.id}`,{token:facultyB.token})).json()
+  assert.equal(detail.notes[0].id,note.id)
+
+  // Only the writer can delete a note.
+  assert.equal((await request(`/faculty/projects/${project.id}/notes/${note.id}`,{method:'DELETE',token:facultyB.token})).status,404)
+  assert.equal((await request(`/faculty/projects/${project.id}/notes/${note.id}`,{method:'DELETE',token:facultyA.token})).status,204)
+  assert.equal((await request(`/projects/${project.id}/notes`,{token:student.token}).then(r=>r.json())).length,0)
+
+  // Browsers must be allowed to send DELETE (project and note deletion).
+  const preflight=await fetch(`${apiUrl}/projects/${project.id}`,{method:'OPTIONS',headers:{Origin:'http://localhost:5173','Access-Control-Request-Method':'DELETE'}})
+  assert.match(preflight.headers.get('access-control-allow-methods'),/DELETE/)
+})
+
+test('each project gets one faculty mentor by specialization and equal load, and can be handed over',async()=>{
+  const reg=(name,email,extra)=>request('/auth/register',{method:'POST',body:{name,email,password:'SecurePass123',role:'faculty',facultyCode:FACULTY_CODE,department:'Computer Science and Engineering',...extra}})
+  assert.equal((await reg('Dr None','mentor-none@example.test',{})).status,422)
+  assert.equal((await reg('Dr Many','mentor-many@example.test',{specializations:['web','iot','data','mobile']})).status,422)
+  assert.equal((await reg('Dr Huge','mentor-huge@example.test',{specializations:['web'],capacity:500})).status,422)
+  const iot=await (await reg('Dr IoT','mentor-iot@example.test',{specializations:['iot'],capacity:1})).json()
+  const mobile=await (await reg('Dr Mobile','mentor-mobile@example.test',{specializations:['mobile','mobile'],capacity:5})).json()
+
+  const first=await createStudentProject('mentor-s1@example.test','Smart plant sensor','iot')
+  const second=await createStudentProject('mentor-s2@example.test','Door sensor alerts','iot')
+  const third=await createStudentProject('mentor-s3@example.test','Campus map app','mobile')
+  const mentorOf=async id=>(await (await request(`/faculty/projects/${id}`,{token:iot.token})).json()).mentor
+  assert.equal((await mentorOf(first.project.id)).name,'Dr IoT','the matching specialization comes first')
+  assert.notEqual((await mentorOf(second.project.id)).name,'Dr IoT','a full mentor gets no more projects')
+  assert.equal((await mentorOf(third.project.id)).name,'Dr Mobile')
+  assert.equal((await (await request(`/projects/${first.project.id}`,{token:first.student.token})).json()).mentorName,'Dr IoT')
+
+  const me=await (await request('/faculty/me',{token:mobile.token})).json()
+  assert.deepEqual(me.specializations,['mobile'])
+  assert.equal(me.load,1)
+  assert.equal((await request('/faculty/me',{method:'PUT',token:mobile.token,body:{specializations:[],capacity:5}})).status,422)
+  assert.equal((await request('/faculty/me',{token:first.student.token})).status,403)
+  const members=await (await request('/faculty/members',{token:iot.token})).json()
+  assert.ok(members.some(member=>member.name==='Dr Mobile'&&member.capacity===5))
+
+  // Only the current mentor can hand a student over.
+  assert.equal((await request(`/faculty/projects/${first.project.id}/mentor`,{method:'PUT',token:mobile.token,body:{facultyId:mobile.user.id}})).status,403)
+  assert.equal((await request(`/faculty/projects/${first.project.id}/mentor`,{method:'PUT',token:iot.token,body:{facultyId:'usr_missing'}})).status,404)
+  const handed=await request(`/faculty/projects/${first.project.id}/mentor`,{method:'PUT',token:iot.token,body:{facultyId:mobile.user.id}})
+  assert.equal(handed.status,200)
+  assert.equal((await handed.json()).name,'Dr Mobile')
+  assert.equal((await (await request(`/projects/${first.project.id}`,{token:first.student.token})).json()).mentorName,'Dr Mobile')
+  assert.equal((await (await request('/faculty/me',{token:mobile.token})).json()).load,2)
+})
+
+test('the roll number is checked and saved with the profile',async()=>{
+  const student=await (await request('/auth/register',{method:'POST',body:{name:'Roll Student',email:'roll@example.test',password:'SecurePass123'}})).json()
+  const body=rollNumber=>({name:'Roll Student',rollNumber,course:'BCA',year:'1st year',skills:[{skill:'Python',category:'programming',level:1,selfLevel:1}],priorProjects:'none',weeklyHours:6,assessment:{score:20,level:'beginner',strengths:[],growthAreas:[],verifiedShare:0,assessedAt:new Date().toISOString()}})
+  assert.equal((await request('/students',{method:'POST',token:student.token,body:body('<script>')})).status,422)
+  const saved=await request('/students',{method:'POST',token:student.token,body:body(' 22BCA-017 ')})
+  assert.equal(saved.status,201)
+  assert.equal((await saved.json()).rollNumber,'22BCA-017')
+})
+
+test('a project goes to a teacher from the same department as the student first',async()=>{
+  const reg=(name,email,department)=>request('/auth/register',{method:'POST',body:{name,email,password:'SecurePass123',role:'faculty',facultyCode:FACULTY_CODE,specializations:['web'],...(department===undefined?{}:{department})}})
+  assert.equal((await reg('Dr No Dept','dept-none@example.test')).status,422)
+  assert.equal((await reg('Dr Short','dept-short@example.test','x')).status,422)
+  const cse=await (await reg('Dr Dept Cse','dept-cse@example.test','Computer Science and Engineering')).json()
+  const mca=await (await reg('Dr Dept Mca','dept-mca@example.test','Computer Applications')).json()
+  assert.equal((await (await request('/faculty/me',{token:mca.token})).json()).department,'Computer Applications')
+  const student=async(email,title,branch)=>{
+    const made=await createStudentProject(email,title,'web',branch)
+    return (await (await request(`/projects/${made.project.id}`,{token:made.student.token})).json()).mentorName
+  }
+  // Other tests also created faculty, so check the mentor's department, not a fixed name.
+  const members=await (await request('/faculty/members',{token:cse.token})).json()
+  const departmentOf=name=>members.find(member=>member.name===name)?.department
+  assert.equal(departmentOf(await student('dept-s1@example.test','Dept CSE project','Computer Science and Engineering')),'Computer Science and Engineering')
+  assert.equal(await student('dept-s2@example.test','Dept MCA project',' computer applications '),'Dr Dept Mca')
+  assert.equal((await request('/faculty/me',{method:'PUT',token:cse.token,body:{specializations:['web'],capacity:5}})).status,422,'the department is required when changing the profile')
 })

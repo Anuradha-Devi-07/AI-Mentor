@@ -9,11 +9,15 @@ export type MilestoneProgress = { week: number; status: MilestoneStatus; updated
 
 // ── Accounts ───────────────────────────────────────────────────────────────
 
+/** Students plan and build projects; faculty only monitor them. Accounts made before roles existed are students. */
+export type UserRole = 'student' | 'faculty'
+
 export interface User {
   id: string
   name: string
   email: string
   createdAt: ISODate
+  role?: UserRole
 }
 
 /** Returned by /auth/register and /auth/login; the token is sent as `Authorization: Bearer <token>`. */
@@ -74,6 +78,8 @@ export interface StudentProfile {
   /** Degree and branch in one line (kept for older profiles and the backend contract). */
   course: string
   year: string
+  /** College roll / register number, so faculty can tell students with the same name apart. */
+  rollNumber?: string
   college?: string
   degree?: string
   branch?: string
@@ -104,6 +110,8 @@ export interface ProjectIdea {
   durationWeeks: number
   createdAt: ISODate
   latestRunId?: string
+  /** Student view only: the faculty mentor's name, or null while no faculty member is assigned. */
+  mentorName?: string | null
 }
 
 export type NewProjectIdea = Pick<ProjectIdea, 'title' | 'description' | 'domain' | 'customDomain' | 'durationWeeks'>
@@ -232,4 +240,69 @@ export interface ProjectReport {
   kind: 'synopsis' | 'methodology' | 'progress' | 'final'
   content: string
   createdAt: ISODate
+}
+
+// ── Module 8 — Faculty Monitoring Dashboard ──
+
+/** A short note on where a project stands, written for the supervising faculty member. */
+export interface MentorSummary {
+  projectId: string
+  summary: string
+  completed: string[]
+  blockers: string[]
+  nextSteps: string[]
+  /** act: behind or blocked; watch: early warning signs; none: on track. */
+  attention: 'none' | 'watch' | 'act'
+  attentionReason: string
+  /** ai: written by the summary agent; rules: built from check-ins and progress without AI. */
+  source: 'ai' | 'rules'
+  createdAt: ISODate
+  /** Hash of the input the summary was written from; the same input reuses the saved summary. */
+  fingerprint?: string
+  /** Response flag: nothing changed since the saved summary, so it was returned as it was. */
+  unchanged?: boolean
+}
+
+/** What a faculty member mentors: project areas and the most projects they take. */
+export interface FacultyProfile {
+  specializations: ProjectDomain[]
+  capacity: number
+  /** The faculty member's department, matched with the student's branch. */
+  department: string
+}
+
+/** A faculty member with their current number of assigned projects. */
+export interface FacultyMember extends FacultyProfile {
+  id: string
+  name: string
+  createdAt: ISODate
+  load: number
+}
+
+/** Feedback a faculty member wrote on a project. The student sees it on the project page. */
+export interface FacultyNote {
+  id: string
+  projectId: string
+  authorId: string
+  authorName: string
+  text: string
+  createdAt: ISODate
+}
+
+/** One student project as the faculty dashboard sees it. Faculty can only add feedback notes. */
+export interface FacultyProjectView {
+  project: ProjectIdea
+  student: { id: string; name: string; email: string; rollNumber?: string | null; course?: string; year?: string; weeklyHours?: number }
+  run: PipelineRun | null
+  progress: MilestoneProgress[]
+  lastMessageAt: ISODate | null
+  lastCheckInAt: ISODate | null
+  summary: MentorSummary | null
+  /** The faculty mentor of this project, or null while unassigned. */
+  mentor?: { id: string; name: string } | null
+  /** Detail view only: latest weekly check-ins, newest first, and the recent conversation. */
+  checkIns?: MentorMessage[]
+  recentMessages?: MentorMessage[]
+  /** Detail view only: feedback notes, newest first. */
+  notes?: FacultyNote[]
 }

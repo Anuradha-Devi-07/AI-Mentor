@@ -42,8 +42,11 @@ export function UserMenu() {
       {open && (
         <div className="user-dropdown" id="user-menu-list" role="menu">
           <div className="user-dropdown-head"><strong>{user.name}</strong><span>{user.email}</span></div>
-          <Link role="menuitem" to="/onboarding?edit=1" state={{ from: location.pathname }}><UserRound size={15} /> Edit profile</Link>
-          <Link role="menuitem" to="/settings"><Settings size={15} /> Settings</Link>
+          {/* Faculty accounts have no student profile or settings; they only sign out here. */}
+          {user.role !== 'faculty' && <>
+            <Link role="menuitem" to="/onboarding?edit=1" state={{ from: location.pathname }}><UserRound size={15} /> Edit profile</Link>
+            <Link role="menuitem" to="/settings"><Settings size={15} /> Settings</Link>
+          </>}
           <button role="menuitem" type="button" onClick={handleSignOut} disabled={signingOut}><LogOut size={15} /> {signingOut ? 'Signing out…' : 'Sign out'}</button>
         </div>
       )}

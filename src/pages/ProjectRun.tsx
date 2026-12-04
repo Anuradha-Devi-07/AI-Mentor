@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Check, ChevronDown, CircleAlert, CircleCheck, Clock3, FileText, LoaderCircle, MessageCircle, RotateCcw, Send, ShieldAlert, Square, Target, TriangleAlert, UsersRound } from 'lucide-react'
 import { AGENTS, INTERACTIVE_MODULES } from '../agents/registry'
 import { errorMessage } from '../components/ui'
+import { StudentFeedbackCard } from '../components/FacultyFeedback'
 import { usePipelineRun } from '../hooks/usePipelineRun'
 import { MILESTONE_WEIGHT } from '../hooks/useProjectSummaries'
 import { api } from '../services/api'
@@ -91,6 +92,7 @@ export default function ProjectRun() {
             <li className="run-meta-type">{projectTypeLabel(project)}</li>
             <li><Clock3 size={14} /> {project.durationWeeks} weeks</li>
             <li>Submitted {formatDate(project.createdAt)}</li>
+            {project.mentorName !== undefined && <li><UsersRound size={14} /> Faculty mentor: {project.mentorName ?? 'not assigned yet'}</li>}
           </ul>
           <p>{project.description}</p>
         </div>
@@ -99,6 +101,8 @@ export default function ProjectRun() {
           <Link className="button button-ghost" to={`/documentation?project=${project.id}`}><FileText size={16} /> Reports</Link>
         </div>}
       </header>
+
+      <StudentFeedbackCard key={project.id} projectId={project.id} />
 
       {actionError && <p className="form-error" role="alert"><CircleAlert size={15} /> {actionError}</p>}
       {runError && <p className="form-error" role="alert"><CircleAlert size={15} /> {runError}</p>}

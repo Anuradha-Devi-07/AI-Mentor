@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowRight, BookOpen, Briefcase, Check, CircleAlert, Clipboa
 import { useAuth } from '../auth/AuthContext'
 import { SkillMix, errorMessage } from '../components/ui'
 import { Avatar } from '../components/Avatar'
-import { linkLabel, useDetails } from '../lib/personalDetails'
+import { getDetails, linkLabel, useDetails } from '../lib/personalDetails'
 import { SkillQuiz, type QuizResults } from '../components/SkillQuiz'
 import { EXTRA_QUIZ_SKILLS, canonicalSkillName, hasKnowledgeQuestions } from '../lib/questionBank'
 import { api } from '../services/api'
@@ -16,6 +16,7 @@ import type { PriorExperience, Proficiency, ProjectDomain, ProjectPurpose, Stude
 
 const profileSchema = z.object({
   name: z.string().trim().min(2, 'Please enter your full name (at least 2 characters).').max(50, 'Please keep your name under 50 characters.'),
+  rollNumber: z.string().trim().min(2, 'Please enter your roll or register number.').max(30, 'Please keep this under 30 characters.').regex(/^[\w\s./-]+$/, 'Use letters, numbers, spaces and - / . only.'),
   college: z.string().trim().min(2, 'Please enter your college or university.').max(120, 'Please keep this under 120 characters.'),
   degree: z.string().min(1, 'Please select your degree.'),
   branch: z.string().trim().min(2, 'Please enter your branch or specialisation.').max(80, 'Please keep this under 80 characters.'),
@@ -29,7 +30,7 @@ const profileSchema = z.object({
 })
 type ProfileForm = z.infer<typeof profileSchema>
 type Step = 'about' | 'context' | 'skills' | 'quiz' | 'result' | 'edit'
-type TextField = 'name' | 'college' | 'degree' | 'branch' | 'year' | 'weeklyHours'
+type TextField = 'name' | 'rollNumber' | 'college' | 'degree' | 'branch' | 'year' | 'weeklyHours'
 
 const YEARS = ['1st year', '2nd year', '3rd year', '4th year', '5th year', 'Postgraduate']
 const PURPOSE_ICONS: Record<ProjectPurpose, LucideIcon> = { mini: BookOpen, major: GraduationCap, internship: Briefcase, hackathon: Trophy, learning: Rocket }
@@ -40,9 +41,11 @@ const CATALOG_SKILLS = new Set(SKILL_CATALOG.map(entry => entry.skill))
 const MAX_OWN_SKILLS = 8
 
 /** Form values for a saved profile, or empty ones for a new student (their account name is filled in for them). */
-const formValues = (profile: StudentProfile | null, accountName = ''): ProfileForm => ({
+const formValues = (profile: StudentProfile | null, accountName = '', userId = ''): ProfileForm => ({
   // The name belongs to the account (Settings → Account); the form only carries it along.
   name: accountName || (profile?.name ?? ''),
+  // Older accounts kept the roll number in Settings, in this browser only; it moves into the profile.
+  rollNumber: profile?.rollNumber ?? (userId ? getDetails(userId).rollNumber : undefined) ?? '',
   college: profile?.college ?? '',
   degree: profile?.degree ?? '',
   // Profiles made before these fields existed kept degree and branch together in `course`.
@@ -57,7 +60,7 @@ const formValues = (profile: StudentProfile | null, accountName = ''): ProfileFo
   weeklyHours: profile?.weeklyHours ?? 6,
 })
 /** Whether a saved profile has the academic and project details (older profiles may not). */
-const hasDetails = (profile: StudentProfile | null) => Boolean(profile?.college && profile.degree && profile.purpose)
+const hasDetails = (profile: StudentProfile | null) => Boolean(profile?.college && profile.degree && profile.purpose && profile.rollNumber)
 
 export default function Onboarding({ profile, onSaved }: { profile: StudentProfile | null; onSaved: (p: StudentProfile) => void }) {
   const navigate = useNavigate()
@@ -82,7 +85,7 @@ export default function Onboarding({ profile, onSaved }: { profile: StudentProfi
     // already showing an error are re-checked as the student types (see `recheck`).
     mode: 'onSubmit',
     reValidateMode: 'onChange',
-    defaultValues: formValues(profile, user?.name),
+    defaultValues: formValues(profile, user?.name, user?.id),
   })
   const editing = step === 'edit'
   useEffect(() => { window.scrollTo({ top: 0 }) }, [step])
@@ -116,7 +119,7 @@ export default function Onboarding({ profile, onSaved }: { profile: StudentProfi
   const setLevel = (skill: string, level: Proficiency) => setSkills(skills.map(s => s.skill === skill ? { ...s, level } : s))
   const toggleInterest = (domain: ProfileForm['interests'][number]) => setValue('interests', interests.includes(domain) ? interests.filter(d => d !== domain) : [...interests, domain], { shouldDirty: true })
 
-  const goToContext = async () => { if (await trigger(['college', 'degree', 'branch', 'year'])) setStep('context') }
+  const goToContext = async () => { if (await trigger(['rollNumber', 'college', 'degree', 'branch', 'year'])) setStep('context') }
   const goToSkills = async () => { if (await trigger(['purpose', 'teamSize', 'priorProjects', 'weeklyHours'])) setStep('skills') }
   const goToQuiz = async () => { if (await trigger(['skills'])) setStep('quiz') }
   const finishEdit = () => {
@@ -125,7 +128,7 @@ export default function Onboarding({ profile, onSaved }: { profile: StudentProfi
     setStep('result')
     if (editParam) navigate('/onboarding', { replace: true })
   }
-  const cancelEdit = () => { reset(formValues(profile, user?.name)); finishEdit() }
+  const cancelEdit = () => { reset(formValues(profile, user?.name, user?.id)); finishEdit() }
   /** Skills added in Edit profile, or whose self-rating changed: only these need re-testing. */
   const changedSkills = profile ? skills.filter(s => {
     const saved = profile.skills.find(o => o.skill === s.skill)
@@ -151,6 +154,7 @@ export default function Onboarding({ profile, onSaved }: { profile: StudentProfi
     try {
       const saved = await api.saveProfile({
         name: user?.name ?? data.name,
+        rollNumber: data.rollNumber,
         college: data.college,
         degree: data.degree,
         branch: data.branch,
@@ -216,10 +220,16 @@ export default function Onboarding({ profile, onSaved }: { profile: StudentProfi
           <form className="form-card profile-form" onSubmit={e => { e.preventDefault(); if (editing) saveEdit(); else if (step === 'about') goToContext(); else if (step === 'context') goToSkills(); else goToQuiz() }} noValidate>
             {showAbout && <section className="form-section">
               {editing && <h2 className="form-section-title">About you</h2>}
-              <label>College or university <span className="required-mark" aria-hidden="true">*</span>
-                <input {...register('college', recheck('college'))} placeholder="e.g. Anna University" autoComplete="organization" autoFocus={!editing} aria-invalid={!!errors.college} aria-describedby={errors.college ? 'college-error' : undefined} />
-                {errors.college && <span className="field-error" id="college-error"><CircleAlert size={13} /> {errors.college.message}</span>}
-              </label>
+              <div className="form-row">
+                <label>College or university <span className="required-mark" aria-hidden="true">*</span>
+                  <input {...register('college', recheck('college'))} placeholder="e.g. Anna University" autoComplete="organization" autoFocus={!editing} aria-invalid={!!errors.college} aria-describedby={errors.college ? 'college-error' : undefined} />
+                  {errors.college && <span className="field-error" id="college-error"><CircleAlert size={13} /> {errors.college.message}</span>}
+                </label>
+                <label>Roll / register number <span className="required-mark" aria-hidden="true">*</span>
+                  <input {...register('rollNumber', recheck('rollNumber'))} placeholder="e.g. 21MCA045" autoComplete="off" aria-invalid={!!errors.rollNumber} aria-describedby={errors.rollNumber ? 'roll-error' : 'roll-hint'} />
+                  {errors.rollNumber ? <span className="field-error" id="roll-error"><CircleAlert size={13} /> {errors.rollNumber.message}</span> : <span className="field-hint" id="roll-hint">Your faculty mentor sees this.</span>}
+                </label>
+              </div>
               <div className="form-row">
                 <label>Degree <span className="required-mark" aria-hidden="true">*</span>
                   <select {...register('degree', recheck('degree'))} aria-invalid={!!errors.degree} aria-describedby={errors.degree ? 'degree-error' : undefined}><option value="" disabled>Select your degree</option>{DEGREES.map(d => <option key={d}>{d}</option>)}</select>
@@ -357,6 +367,13 @@ export default function Onboarding({ profile, onSaved }: { profile: StudentProfi
 }
 
 function ProfileSummary({ profile, email, onEdit, onNext }: { profile: StudentProfile; email?: string; onEdit: () => void; onNext: () => void }) {
+  // The "Share a project idea" step is only for new students; the sidebar's New idea button covers the rest.
+  const [hasProjects, setHasProjects] = useState(true)
+  useEffect(() => {
+    let cancelled = false
+    api.listProjects().then(list => { if (!cancelled) setHasProjects(list.length > 0) }).catch(() => undefined)
+    return () => { cancelled = true }
+  }, [])
   const { assessment } = profile
   const verified = profile.skills.filter(s => s.quiz && !s.quiz.selfCheck).length
   // Optional extras the student added in Settings.
@@ -371,7 +388,7 @@ function ProfileSummary({ profile, email, onEdit, onNext }: { profile: StudentPr
     ['Time', `${profile.weeklyHours} hours a week`],
     ['Experience', EXPERIENCE_LABELS[profile.priorProjects]],
     ['Interests', profile.interests?.length ? profile.interests.map(d => DOMAIN_LABELS[d]).join(', ') : undefined],
-    ['Roll number', details.rollNumber],
+    ['Roll number', profile.rollNumber ?? details.rollNumber],
     ['Phone', details.phone],
   ]
   return (
@@ -420,7 +437,7 @@ function ProfileSummary({ profile, email, onEdit, onNext }: { profile: StudentPr
         </div>
         {assessment.strengths.length > 0 && <div className="assessment-block"><span className="muted-label"><Sparkles size={13} /> YOUR STRENGTHS</span><div className="tag-list">{assessment.strengths.map(s => <span className="tag" key={s}>{s}</span>)}</div></div>}
         {assessment.growthAreas.length > 0 && <div className="assessment-block"><span className="muted-label"><TrendingUp size={13} /> WORTH GROWING</span><ul className="plain-list">{assessment.growthAreas.map(g => <li key={g}>{g}</li>)}</ul></div>}
-        <button type="button" className="button button-primary form-submit" onClick={onNext}>Share a project idea <ArrowRight size={16} /></button>
+        {!hasProjects && <button type="button" className="button button-primary form-submit" onClick={onNext}>Share a project idea <ArrowRight size={16} /></button>}
       </section>
     </div>
   )

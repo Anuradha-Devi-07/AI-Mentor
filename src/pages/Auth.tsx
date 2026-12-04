@@ -3,18 +3,24 @@ import { useForm, type UseFormRegisterReturn } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Check, CircleAlert, CircleCheck, Eye, EyeOff, Info, LoaderCircle, LockKeyhole, Mail, Orbit, UserRound, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, Check, CircleAlert, CircleCheck, Eye, EyeOff, GraduationCap, Info, KeyRound, LoaderCircle, LockKeyhole, Mail, Orbit, Presentation, UserRound, type LucideIcon } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { AnimatedBackground } from '../components/AnimatedBackground'
 import { errorMessage } from '../components/ui'
 import { ApiError, api, isDemoMode } from '../services/api'
-import { auth } from '../services/auth'
+import { DEMO_FACULTY_CODE, auth } from '../services/auth'
+import { getSession } from '../services/session'
+import { SpecializationChips } from '../components/SpecializationChips'
+import { DEFAULT_CAPACITY, MAX_SPECIALIZATIONS } from '../lib/mentorAssignment'
+import { BRANCH_SUGGESTIONS } from '../lib/skills'
+import type { ProjectDomain } from '../types/models'
 
 /** Router state passed between auth pages: where to return to, a prefilled email, a success notice. */
 type FromState = { from?: string; email?: string; notice?: string } | null
 
-/** Where to go after signing in: onboarding until a profile exists, then the page they were sent away from. */
-const nextPath = (from?: string) => !api.getProfile() ? '/onboarding' : from && from !== '/sign-in' && from !== '/register' ? from : '/'
+/** Where to go after signing in: faculty to their dashboard; students to onboarding until a profile exists, then the page they were sent away from. */
+const nextPath = (from?: string) => getSession()?.user.role === 'faculty' ? (from?.startsWith('/faculty') ? from : '/faculty')
+  : !api.getProfile() ? '/onboarding' : from && from !== '/sign-in' && from !== '/register' ? from : '/'
 
 export const newPassword = z.string().min(8, 'Use at least 8 characters.').regex(/[A-Za-z]/, 'Include at least one letter.').regex(/\d/, 'Include at least one number.')
 
@@ -23,7 +29,16 @@ const registerSchema = z.object({
   email: z.email('Enter a valid email address, like name@college.edu.'),
   password: newPassword,
   confirm: z.string().min(1, 'Please re-enter your password.'),
+  role: z.enum(['student', 'faculty']),
+  facultyCode: z.string().trim().max(100),
+  specializations: z.array(z.enum(['ai_ml', 'web', 'mobile', 'iot', 'data', 'other'])),
+  capacity: z.string().trim(),
+  department: z.string().trim().max(80, 'Keep this under 80 characters.'),
 }).refine(d => d.password === d.confirm, { path: ['confirm'], message: "Passwords don't match." })
+  .refine(d => d.role !== 'faculty' || d.facultyCode.length > 0, { path: ['facultyCode'], message: 'Enter the faculty access code from your department.' })
+  .refine(d => d.role !== 'faculty' || (d.specializations.length >= 1 && d.specializations.length <= MAX_SPECIALIZATIONS), { path: ['specializations'], message: `Choose 1 to ${MAX_SPECIALIZATIONS} areas you can mentor.` })
+  .refine(d => d.role !== 'faculty' || d.department.length >= 2, { path: ['department'], message: 'Enter your department, for example Computer Science and Engineering.' })
+  .refine(d => d.role !== 'faculty' || (/^\d+$/.test(d.capacity) && Number(d.capacity) >= 1 && Number(d.capacity) <= 60), { path: ['capacity'], message: 'Enter a number from 1 to 60.' })
 
 const forgotSchema = z.object({
   email: z.email('Enter a valid email address.'),
@@ -80,21 +95,24 @@ export function Register() {
   const { user, register: createAccount } = useAuth()
   const navigate = useNavigate()
   const from = (useLocation().state as FromState)?.from
-  const { register, handleSubmit, watch, setError, formState: { errors, isSubmitting } } = useForm<z.infer<typeof registerSchema>>({
-    resolver: zodResolver(registerSchema), mode: 'onSubmit', reValidateMode: 'onChange', defaultValues: { name: '', email: '', password: '', confirm: '' },
+  const { register, handleSubmit, watch, setValue, setError, formState: { errors, isSubmitting, isSubmitted } } = useForm<z.infer<typeof registerSchema>>({
+    resolver: zodResolver(registerSchema), mode: 'onSubmit', reValidateMode: 'onChange', defaultValues: { name: '', email: '', password: '', confirm: '', role: 'student', facultyCode: '', specializations: [], capacity: String(DEFAULT_CAPACITY), department: '' },
   })
   const password = watch('password')
   const confirm = watch('confirm')
+  const role = watch('role')
+  const specializations = watch('specializations')
   const matches = confirm.length > 0 && confirm === password && !errors.confirm
 
   if (user) return <Navigate to={nextPath(from)} replace />
 
   const submit = handleSubmit(async data => {
     try {
-      await createAccount({ name: data.name, email: data.email, password: data.password })
+      await createAccount({ name: data.name, email: data.email, password: data.password, role: data.role, facultyCode: data.facultyCode, ...(data.role === 'faculty' ? { specializations: data.specializations, capacity: Number(data.capacity), department: data.department } : {}) })
       navigate(nextPath(from), { replace: true })
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setError('email', { message: 'An account with this email already exists. Try signing in instead.' })
+      else if (e instanceof ApiError && e.status === 403) setError('facultyCode', { message: errorMessage(e) })
       else setError('root', { message: errorMessage(e) })
     }
   })
@@ -103,11 +121,16 @@ export function Register() {
     <AuthCard
       wide
       title="Create your account"
-      text="Create your student workspace and start planning with confidence."
+      text={role === 'faculty' ? "Create a faculty account to monitor your students' projects." : 'Create your student workspace and start planning with confidence.'}
       footer={<>Already have an account? <Link to="/sign-in" state={{ from }}>Sign in</Link></>}
     >
       <form onSubmit={submit} noValidate>
         {errors.root && <p className="form-error" role="alert"><CircleAlert size={15} /> {errors.root.message}</p>}
+        <fieldset className="role-switch">
+          <legend>I am a</legend>
+          <label className={role === 'student' ? 'active' : ''}><input type="radio" value="student" {...register('role')} /><GraduationCap size={16} /> Student</label>
+          <label className={role === 'faculty' ? 'active' : ''}><input type="radio" value="faculty" {...register('role')} /><Presentation size={16} /> Faculty</label>
+        </fieldset>
         {/* Two fields per row on wider screens so the whole form fits without scrolling. */}
         <div className="field-grid">
           <Field label="Full name" icon={UserRound} error={errors.name?.message} input={register('name')} placeholder="e.g. Asha Kumar" autoComplete="name" autoFocus />
@@ -117,9 +140,19 @@ export function Register() {
             <PasswordStrength password={password} />
           </div>
           <PasswordField label="Confirm password" error={errors.confirm?.message} input={register('confirm')} autoComplete="new-password" success={matches ? 'Passwords match' : undefined} />
+          {role === 'faculty' && <Field label="Faculty access code" icon={KeyRound} error={errors.facultyCode?.message} input={register('facultyCode')} placeholder="Code from your department" autoComplete="off" />}
+          {role === 'faculty' && <Field label="Your department" icon={GraduationCap} error={errors.department?.message} input={register('department')} placeholder="Choose or type" autoComplete="off" list="department-suggestions" />}
+          {role === 'faculty' && <datalist id="department-suggestions">{BRANCH_SUGGESTIONS.map(name => <option key={name} value={name} />)}</datalist>}
+          {role === 'faculty' && <Field label="Most students you can mentor" icon={UserRound} error={errors.capacity?.message} input={register('capacity')} type="number" inputMode="numeric" min={1} max={60} placeholder={String(DEFAULT_CAPACITY)} />}
         </div>
+        {role === 'faculty' && <div className="spec-field">
+          <span className="field-label" id="spec-label">Your specialization</span>
+          <p className="field-hint" id="spec-hint">Choose up to {MAX_SPECIALIZATIONS}. New student projects in these areas come to you first.</p>
+          <SpecializationChips value={specializations} describedBy="spec-label spec-hint" onChange={(next: ProjectDomain[]) => setValue('specializations', next, { shouldValidate: isSubmitted })} />
+          {errors.specializations && <span className="field-error" role="alert"><CircleAlert size={13} /> {errors.specializations.message}</span>}
+        </div>}
         <SubmitButton busy={isSubmitting} busyLabel="Creating your account…">Create account</SubmitButton>
-        {isDemoMode && <p className="auth-note"><Info size={14} /> Demo mode: accounts stay in this browser — don't reuse a real password.</p>}
+        {isDemoMode && <p className="auth-note"><Info size={14} /> <span>Demo mode: accounts stay in this browser — don't reuse a real password.{role === 'faculty' && <> The demo faculty code is <strong>{DEMO_FACULTY_CODE}</strong>.</>}</span></p>}
       </form>
     </AuthCard>
   )

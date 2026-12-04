@@ -6,19 +6,47 @@
  * only to demo the flow. With VITE_API_BASE_URL set, the backend owns accounts and issues tokens.
  */
 import { load, newId, save } from '../lib/storage'
-import type { AuthSession, User } from '../types/models'
+import type { AuthSession, FacultyMember, FacultyProfile, ProjectDomain, User, UserRole } from '../types/models'
+import { DEFAULT_CAPACITY, MAX_SPECIALIZATIONS } from '../lib/mentorAssignment'
 import { ApiError, http, isDemoMode } from './http'
 import { getSession, setSession } from './session'
 
-export interface RegisterInput { name: string; email: string; password: string }
+export interface RegisterInput { name: string; email: string; password: string; role?: UserRole; facultyCode?: string; specializations?: ProjectDomain[]; capacity?: number; department?: string }
+
+/**
+ * Faculty sign-up code for demo mode (this browser only). With the server backend the code is
+ * FACULTY_ACCESS_CODE in the backend .env instead, and this value is not used.
+ */
+export const DEMO_FACULTY_CODE = 'STRATUM-FACULTY'
 export interface SignInInput { email: string; password: string }
 
-interface DemoAccount extends User { salt: string; passwordHash: string }
+interface DemoAccount extends User { salt: string; passwordHash: string; specializations?: ProjectDomain[]; capacity?: number; department?: string }
 
 const ACCOUNTS_KEY = 'demo-accounts'
 const readAccounts = () => load<DemoAccount[]>(ACCOUNTS_KEY, [])
 const normaliseEmail = (email: string) => email.trim().toLowerCase()
-const toUser = ({ id, name, email, createdAt }: DemoAccount): User => ({ id, name, email, createdAt })
+const toUser = ({ id, name, email, createdAt, role }: DemoAccount): User => ({ id, name, email, createdAt, role: role ?? 'student' })
+/** Demo accounts of students only, for the faculty dashboard. */
+export const demoStudentAccounts = (): User[] => readAccounts().filter(account => (account.role ?? 'student') === 'student').map(toUser)
+/** Demo faculty accounts with their areas and limit (load is counted by the caller). */
+export const demoFacultyAccounts = (): Omit<FacultyMember, 'load'>[] => readAccounts().filter(account => account.role === 'faculty')
+  .map(account => ({ id: account.id, name: account.name, createdAt: account.createdAt, specializations: account.specializations ?? [], capacity: account.capacity ?? DEFAULT_CAPACITY, department: account.department ?? '' }))
+export function saveDemoFacultyProfile(userId: string, profile: FacultyProfile) {
+  save(ACCOUNTS_KEY, readAccounts().map(account => account.id === userId ? { ...account, ...profile } : account))
+}
+
+/** Same checks as the server: 1–3 areas, a limit of 1–60 students and a department. */
+export function checkFacultyProfile(profile: Partial<FacultyProfile>): FacultyProfile {
+  const specializations = [...new Set(profile.specializations ?? [])]
+  if (!specializations.length) throw new ApiError('Choose at least one specialization.', 422)
+  if (specializations.length > MAX_SPECIALIZATIONS) throw new ApiError(`Choose at most ${MAX_SPECIALIZATIONS} specializations.`, 422)
+  const capacity = profile.capacity ?? DEFAULT_CAPACITY
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > 60) throw new ApiError('The student limit must be between 1 and 60.', 422)
+  const department = (profile.department ?? '').trim()
+  if (department.length < 2) throw new ApiError('Enter your department.', 422)
+  if (department.length > 80) throw new ApiError('Keep the department under 80 characters.', 422)
+  return { specializations, capacity, department }
+}
 
 async function hashPassword(password: string, salt: string) {
   const data = new TextEncoder().encode(`${salt}:${password}`)
@@ -30,15 +58,18 @@ async function hashPassword(password: string, salt: string) {
 export const auth = {
   async register(input: RegisterInput): Promise<User> {
     const email = normaliseEmail(input.email)
+    const role: UserRole = input.role ?? 'student'
     if (!isDemoMode) {
-      const session = await http<AuthSession>('/auth/register', { method: 'POST', body: JSON.stringify({ ...input, email }) })
+      const session = await http<AuthSession>('/auth/register', { method: 'POST', body: JSON.stringify({ name: input.name, email, password: input.password, role, ...(role === 'faculty' ? { facultyCode: input.facultyCode ?? '', specializations: input.specializations ?? [], capacity: input.capacity ?? DEFAULT_CAPACITY, department: input.department ?? '' } : {}) }) })
       setSession(session)
       return session.user
     }
     const accounts = readAccounts()
     if (accounts.some(a => a.email === email)) throw new ApiError('An account with this email already exists.', 409)
+    if (role === 'faculty' && input.facultyCode?.trim() !== DEMO_FACULTY_CODE) throw new ApiError('The faculty access code is not correct.', 403)
+    const profile = role === 'faculty' ? checkFacultyProfile(input) : {}
     const salt = newId('salt')
-    const account: DemoAccount = { id: newId('usr'), name: input.name.trim(), email, createdAt: new Date().toISOString(), salt, passwordHash: await hashPassword(input.password, salt) }
+    const account: DemoAccount = { id: newId('usr'), name: input.name.trim(), email, createdAt: new Date().toISOString(), role, ...profile, salt, passwordHash: await hashPassword(input.password, salt) }
     save(ACCOUNTS_KEY, [...accounts, account])
     setSession({ user: toUser(account), token: newId('demo') })
     return toUser(account)
