@@ -80,7 +80,7 @@ after(async()=>{
   if(folder) await rm(folder,{recursive:true,force:true})
 })
 
-async function createStudentProject(email,title='Milestone 3 project',domain='web',branch) {
+async function createStudentProject(email,title='Milestone 3 project',domain='web',branch='Computer Science and Engineering') {
   const student=await (await request('/auth/register',{method:'POST',body:{name:'Milestone Student',email,password:'SecurePass123'}})).json()
   const profile=await (await request('/students',{method:'POST',token:student.token,body:{
     name:'Milestone Student',rollNumber:'21CS001',course:'Computer Science',year:'2nd year',...(branch?{branch}:{}),
@@ -584,6 +584,8 @@ test('a project goes to a teacher from the same department as the student first'
   const departmentOf=name=>members.find(member=>member.name===name)?.department
   assert.equal(departmentOf(await student('dept-s1@example.test','Dept CSE project','Computer Science and Engineering')),'Computer Science and Engineering')
   assert.equal(await student('dept-s2@example.test','Dept MCA project',' computer applications '),'Dr Dept Mca')
+  // Nobody from the student's own department: the project waits for a mentor (no teacher from another department).
+  assert.equal(await student('dept-s3@example.test','Dept Mechanical project','Mechanical Engineering'),null)
   // The department is locked after sign-up: a different one is refused, leaving it out keeps it.
   const other=await request('/faculty/me',{method:'PUT',token:cse.token,body:{specializations:['web'],capacity:5,department:'Computer Applications'}})
   assert.equal(other.status,409)

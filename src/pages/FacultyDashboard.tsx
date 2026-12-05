@@ -200,7 +200,7 @@ function MentorProfileBar({ me, count, onSaved }: { me: FacultyMember; count: nu
   return (
     <section className="panel mentor-profile-form" aria-labelledby="mentor-areas">
       <h2 id="mentor-areas">{needsAreas ? 'Set your department and areas' : 'Your department, areas and student limit'}</h2>
-      <p className="field-hint">New student projects come to you first when the student is in your department, then when the area matches. Students are shared out so each faculty member has about the same number.</p>
+      <p className="field-hint">You get new projects only from students in your department. A project in your area comes first. Students are shared out so each teacher has about the same number.</p>
       {me.department
         ? <p className="field-hint department-locked"><b>Department:</b> {me.department}. It is set at sign-up and cannot be changed.</p>
         : <label className="capacity-field department-field">Your department

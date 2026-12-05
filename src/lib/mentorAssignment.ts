@@ -21,21 +21,19 @@ export const sameDepartment = (a?: string, b?: string) => normal(a) !== '' && no
 
 /**
  * Picks the faculty mentor for a new project. The server (server/store.mjs) uses the same rules.
+ * Only faculty from the student's own department can be chosen, and only while they are under their limit.
  * The first group that is not empty wins, and inside it the faculty member with the fewest projects:
- * 1. Same department and same specialization, under their limit.
- * 2. Same department, any specialization, under their limit.
- * 3. Same specialization (other department), under their limit.
- * 4. Anyone under their limit.
- * 5. Everyone is full: all faculty.
- * Ties go to the faculty member who signed up first. No faculty at all: null.
- * `department` is the student's branch; when it is empty the department steps are skipped.
+ * 1. Same department and same specialization.
+ * 2. Same department, any specialization.
+ * Ties go to the faculty member who signed up first. When nobody fits (no department, no one from that
+ * department, or all of them full) the result is null and the project waits for a mentor.
+ * `department` is the student's branch.
  */
 export function pickMentor<T extends MentorCandidate>(faculty: T[], domain: ProjectDomain, department?: string): T | null {
   const open = faculty.filter(item => item.load < item.capacity)
   const area = (item: T) => item.specializations.includes(domain)
   const home = open.filter(item => sameDepartment(item.department, department))
-  const groups = [home.filter(area), home, open.filter(area), open, faculty]
-  const pool = groups.find(group => group.length) ?? []
+  const pool = [home.filter(area), home].find(group => group.length) ?? []
   if (!pool.length) return null
   return pool.reduce((best, item) => item.load < best.load || (item.load === best.load && item.createdAt < best.createdAt) ? item : best)
 }

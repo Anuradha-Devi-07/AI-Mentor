@@ -40,7 +40,7 @@ export function MentorAssignment({ projectId, mentor, onChange }: { projectId: s
   return (
     <div className="mentor-box">
       <div className="mentor-line">
-        <span><UserCheck size={15} aria-hidden="true" /> <b>Mentor:</b> {mentor ? (isMine ? `You (${mentor.name})` : mentor.name) : 'Not assigned yet'}</span>
+        <span><UserCheck size={15} aria-hidden="true" /> <b>Mentor:</b> {mentor ? (isMine ? `You (${mentor.name})` : mentor.name) : 'Not assigned yet (no teacher from this department has room)'}</span>
         {!mentor && user && <button type="button" className="button button-primary button-small" disabled={busy} onClick={() => change(user.id)}>{busy ? 'Saving…' : 'Take this student'}</button>}
         {isMine && members.length > 0 && <span className="handover">
           <label htmlFor="handover-to">Hand over to</label>

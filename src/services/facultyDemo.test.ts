@@ -62,6 +62,7 @@ describe('demo faculty accounts', { timeout: 20000 }, () => {
     await expect(auth.register({ name: 'Dr None', email: 'none@example.test', password: 'Passw0rd!', role: 'faculty', facultyCode: DEMO_FACULTY_CODE })).rejects.toMatchObject({ status: 422 })
     const student = await auth.register({ name: 'Maya Rao', email: 'maya@example.test', password: 'Passw0rd!' })
     const project = (id: string, domain: string, minutes: number) => ({ id, studentId: 'stu_demo', title: id, description: 'A small project.', domain, durationWeeks: 4, createdAt: new Date(Date.now() - minutes * 60000).toISOString() })
+    save(`profile:${student.id}`, { id: 'stu_demo', userId: student.id, name: 'Maya Rao', branch: 'Computer Science and Engineering', skills: [], weeklyHours: 6 })
     save(`projects:${student.id}`, [project('prj_ai', 'ai_ml', 3), project('prj_web', 'web', 2), project('prj_web2', 'web', 1)])
     expect((await api.getProject('prj_ai'))?.mentorName).toBeNull()
 
@@ -90,6 +91,21 @@ describe('demo faculty accounts', { timeout: 20000 }, () => {
     await auth.signIn({ email: 'maya@example.test', password: 'Passw0rd!' })
     expect((await api.getProject('prj_web2'))?.mentorName).toBe('Dr Web')
     expect(ai.role).toBe('faculty')
+  })
+
+  it('leaves a project without a mentor when nobody from the student department can take it', async () => {
+    const { auth, api, save, DEMO_FACULTY_CODE } = await load()
+    const faculty = await auth.register({ name: 'Dr Cse', email: 'cse2@example.test', password: 'Passw0rd!', role: 'faculty', facultyCode: DEMO_FACULTY_CODE, department: 'Computer Science and Engineering', specializations: ['web'] })
+    await auth.signOut()
+    const student = await auth.register({ name: 'Ravi Mech', email: 'ravi2@example.test', password: 'Passw0rd!' })
+    save(`profile:${student.id}`, { id: 'stu_mech', userId: student.id, name: 'Ravi Mech', branch: 'Mechanical Engineering', skills: [], weeklyHours: 6 })
+    save(`projects:${student.id}`, [{ id: 'prj_mech', studentId: 'stu_mech', title: 'Gearbox', description: 'A small project.', domain: 'web', durationWeeks: 4, createdAt: new Date().toISOString() }])
+    await auth.signOut()
+    await auth.signIn({ email: 'cse2@example.test', password: 'Passw0rd!' })
+    expect((await api.listFacultyProjects())[0].mentor).toBeNull()
+    expect(await api.getFacultyMe()).toMatchObject({ id: faculty.id, load: 0 })
+    // Any faculty member can still take the waiting student.
+    expect((await api.setProjectMentor('prj_mech', faculty.id)).id).toBe(faculty.id)
   })
 
   it('prefers a teacher from the same department as the student', async () => {

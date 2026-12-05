@@ -283,12 +283,12 @@ export function saveFacultyProfile(userId, { specializations, capacity = DEFAULT
 const normalDepartment = (value) => String(value ?? '').trim().toLowerCase()
 const sameDepartment = (a, b) => normalDepartment(a) !== '' && normalDepartment(a) === normalDepartment(b)
 
-/** Same order as pickMentor() in the frontend: department + area, department, area, anyone with room, everyone. */
+/** Same rule as pickMentor() in the frontend: same department + area, then same department. Nobody fits: null. */
 export function pickMentor(faculty, domain, department) {
   const open = faculty.filter(item => item.load < item.capacity)
   const area = (item) => item.specializations.includes(domain)
   const home = open.filter(item => sameDepartment(item.department, department))
-  const pool = [home.filter(area), home, open.filter(area), open, faculty].find(group => group.length) ?? []
+  const pool = [home.filter(area), home].find(group => group.length) ?? []
   if (!pool.length) return null
   return pool.reduce((best, item) => item.load < best.load || (item.load === best.load && item.createdAt < best.createdAt) ? item : best)
 }

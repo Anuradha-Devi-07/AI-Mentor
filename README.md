@@ -12,6 +12,19 @@ A student describes a project idea in 2–3 lines. Four AI agents turn it into a
 | **3** – Risk agent, mentor check-ins, progress tracking with plan adjustment, documentation | Done |
 | **4** – Faculty dashboard, end-to-end testing, prompt tuning, final documentation | Done: faculty dashboard with health and mentor summaries, end-to-end test, smarter retries. Project report and final deck are done (`docs/Stratum_Project_Report.docx`, `docs/STRATUM_Milestone_4_Final.pptx`). |
 
+## Changes on 5 December 2026
+
+- **Mentor assignment is simpler.** Only teachers from the student's own department are used (and only while they are under their student limit):
+
+  | Priority | Allocation rule |
+  |---|---|
+  | 1 | Same department + same area |
+  | 2 | Same department + any area |
+
+  Inside a priority, the teacher with the fewest students gets the project. If nobody fits, the project shows "Not assigned yet" and any teacher can take the student. The old fallbacks (same area in another department, anyone with room) are removed.
+- **Faculty department is locked** after sign-up. A teacher can still change areas and the student limit.
+- **Tests:** 64 unit tests and 28 server tests pass, and `npm run build` passes.
+
 ## Changes on 4 December 2026
 
 - **Faculty mentors:** each project gets one mentor, chosen by department and project area with an equal load. A mentor can hand a student over to another teacher. Faculty sign-up needs a department, 1–3 areas and a student limit.
@@ -22,7 +35,7 @@ A student describes a project idea in 2–3 lines. Four AI agents turn it into a
 - **Onboarding:** the "Share an idea" button on the profile page is hidden for students who already have a project. The empty pages (dashboard, projects, AI mentor, documentation) use the same "Share an idea" label.
 - **Fix:** deleting a project or a note now works with the server (CORS allows DELETE).
 - **Documents:** the project report (27 pages) and the 12-slide final deck are in `docs/`. `docs/ARCHITECTURE.md` and `docs/DEMO_GUIDE.md` are updated.
-- **Tests:** 62 unit tests and 28 server tests pass, and `npm run build` passes.
+- **Tests:** 64 unit tests and 28 server tests pass, and `npm run build` passes.
 
 ## What the app does
 
@@ -98,7 +111,7 @@ docs/          ARCHITECTURE.md and DEMO_GUIDE.md
 ## Tests
 
 ```bash
-npm test        # 62 unit tests (vitest) + 28 server integration tests, including one end-to-end test
+npm test        # 64 unit tests (vitest) + 28 server integration tests, including one end-to-end test
 npm run build   # type check and production build
 ```
 
@@ -116,12 +129,13 @@ Faculty see every student project. They can send feedback, but they cannot chang
 - **Sign up:** on the register page choose **Faculty** and type the faculty access code.
   - Live mode: the code is `FACULTY_ACCESS_CODE` in `.env`. If it is empty, nobody can sign up as faculty.
   - Demo mode: the code is `STRATUM-FACULTY`. Faculty see the students who signed up in the same browser.
-- **Faculty mentors:** at sign-up, faculty enter their department (for example Computer Science and Engineering), choose 1–3 areas (AI / ML, Web / Full stack, Mobile, IoT, Data, Other) and the most students they can mentor (default 15). Each new project gets one mentor. The student's branch is compared with the faculty department (ignoring capital letters and extra spaces). The first group that is not empty wins, and inside it the faculty member with the fewest students:
-  1. same department and same area, under their limit;
-  2. same department, any area, under their limit;
-  3. same area in another department, under their limit;
-  4. anyone under their limit;
-  5. if everyone is full, the faculty member with the fewest students.
+- **Faculty mentors:** at sign-up, faculty enter their department (for example Computer Science and Engineering), choose 1–3 areas (AI / ML, Web / Full stack, Mobile, IoT, Data, Other) and the most students they can mentor (default 15). Each new project gets one mentor. The student's branch is compared with the faculty department (ignoring capital letters and extra spaces). Only teachers from the student's own department are used, and only while they are under their limit. Priority:
+  | Priority | Allocation rule |
+  |---|---|
+  | 1 | Same department + same area |
+  | 2 | Same department + any area |
+
+  Inside a priority, the teacher with the fewest students gets the project (a tie goes to the earliest sign-up). If nobody fits (no teacher from that department, or all of them are full), the project waits with "Not assigned yet", and any teacher can take the student with **Take this student**.
   Projects made before any faculty signed up are assigned when a faculty member joins. A mentor can hand a student over to another faculty member. The student sees "Faculty mentor: …" on the project page. Faculty can change their areas and limit with **Change** on the dashboard. The department is set at sign-up and then locked (a different one is refused with 409). Faculty accounts made before departments existed are asked to set one, once.
 - **Student projects** (`/faculty`): **My students** (default) or **All projects**, counts, filter chips, and one row per project with week, progress, health and last update. The worst projects come first.
 - **Search and filters:** search by student name, email or project title, and filter by course, year and health. The filters stay in the address bar, so going back from a project keeps them.
